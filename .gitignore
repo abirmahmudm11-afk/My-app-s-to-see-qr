@@ -7,3 +7,11 @@ dist-ssr
 *.local
 *.log
 *-debug.log
+.gradle/
+build/
+app/build/
+.build-outputs/
+src/*.apk
+src/*.aab
+debug.keystore
+*.jks

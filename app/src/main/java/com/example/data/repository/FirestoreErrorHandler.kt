@@ -17,12 +17,12 @@ enum class OperationType(val value: String) {
 class FirestoreStructuredException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
 object FirestoreErrorHandler {
-  fun handleFirestoreError(
+  fun logFirestoreError(
     error: Throwable,
     operationType: OperationType,
     path: String?,
     auth: FirebaseAuth,
-  ): Nothing {
+  ): String {
     val user = auth.currentUser
     val providerArray = JSONArray()
     user?.providerData?.forEach { info ->
@@ -52,6 +52,16 @@ object FirestoreErrorHandler {
 
     val jsonString = payload.toString()
     Log.e("FirestoreErrorHandler", "Firestore Error: $jsonString")
+    return jsonString
+  }
+
+  fun handleFirestoreError(
+    error: Throwable,
+    operationType: OperationType,
+    path: String?,
+    auth: FirebaseAuth,
+  ): Nothing {
+    val jsonString = logFirestoreError(error, operationType, path, auth)
     throw FirestoreStructuredException(jsonString, error)
   }
 }

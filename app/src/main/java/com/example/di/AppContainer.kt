@@ -15,6 +15,7 @@ import com.example.data.repository.ScanHistoryRepository
 import com.example.data.repository.UserWalletRepository
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -29,11 +30,22 @@ import java.util.concurrent.TimeUnit
 class AppContainer(context: Context) {
   private val appContext = context.applicationContext
 
-  val firebaseApp: FirebaseApp? = FirebaseApp.getApps(appContext).firstOrNull()
+  val firebaseApp: FirebaseApp = FirebaseApp.getApps(appContext).firstOrNull()
     ?: FirebaseApp.initializeApp(appContext)
+    ?: FirebaseApp.initializeApp(
+      appContext,
+      FirebaseOptions.Builder()
+        .setProjectId(appContext.getString(R.string.project_id))
+        .setApplicationId(appContext.getString(R.string.google_app_id))
+        .setApiKey(appContext.getString(R.string.google_api_key))
+        .setGcmSenderId(appContext.getString(R.string.gcm_defaultSenderId))
+        .setStorageBucket(appContext.getString(R.string.google_storage_bucket))
+        .build(),
+    )
 
   val auth: FirebaseAuth = Firebase.auth
   val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(
+    firebaseApp,
     appContext.getString(R.string.firestore_database_id),
   )
 

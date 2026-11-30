@@ -26,6 +26,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -285,6 +286,8 @@ class AdminRepository(
       )
 
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "payout_requests/${request.id}", auth)
     }
@@ -387,6 +390,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "withdrawal_requests/${request.id}", auth)
     }
@@ -428,6 +433,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "users/$targetUserId", auth)
     }
@@ -506,6 +513,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "users/$targetUserId/wallet", auth)
     }
@@ -596,6 +605,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "receipts/${receipt.id}", auth)
     }
@@ -639,6 +650,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "receipts/${receipt.id}", auth)
     }
@@ -690,6 +703,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.CREATE, "campaigns", auth)
     }
@@ -718,6 +733,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "campaigns/${campaign.id}", auth)
     }
@@ -747,6 +764,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "products_catalog/${product.barcode}", auth)
     }
@@ -772,6 +791,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "deletion_requests/${request.id}", auth)
     }
@@ -841,6 +862,10 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: IllegalStateException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "users/${tx.userId}/transactions", auth)
     }

@@ -196,7 +196,7 @@ class EarningsRepository(
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, path, auth)
+      FirestoreErrorHandler.logFirestoreError(e, OperationType.WRITE, path, auth)
       Result.failure(e)
     }
   }
@@ -283,7 +283,7 @@ class EarningsRepository(
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, path, auth)
+      FirestoreErrorHandler.logFirestoreError(e, OperationType.WRITE, path, auth)
       Result.failure(e)
     }
   }

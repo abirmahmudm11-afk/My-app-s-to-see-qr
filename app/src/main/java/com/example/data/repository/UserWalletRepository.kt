@@ -10,6 +10,7 @@ import com.example.data.model.ScanRecord
 import com.example.data.model.TransactionStatus
 import com.example.data.model.TransactionType
 import com.example.data.model.UserProfile
+import com.example.data.model.VerificationStatus
 import com.example.domain.MarketConfig
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -187,46 +188,49 @@ class UserWalletRepository(
     quantity: String = "",
     nutriscoreGrade: String = "",
   ) {
+    val safeFormat = barcodeFormat.trim().ifEmpty { "UNKNOWN" }.take(32)
+    val safeVerification = VerificationStatus.fromString(verificationStatus).name
+    val safeResult = if (scanResult in setOf("MATCHED", "NOT_FOUND", "INVALID")) scanResult else "MATCHED"
     val uid = auth.currentUser?.uid
     scanHistoryRepository.saveScan(
       userId = uid ?: "local",
       barcodeValue = barcodeValue,
-      barcodeFormat = barcodeFormat,
+      barcodeFormat = safeFormat,
       productName = productName,
       brand = brand,
       category = category,
       description = description,
       imageUrl = imageUrl,
       dataProvider = sourceProvider,
-      verificationStatus = verificationStatus,
-      scanResult = scanResult,
+      verificationStatus = safeVerification,
+      scanResult = safeResult,
       scannedAtMs = System.currentTimeMillis(),
       quantity = quantity,
       nutriscoreGrade = nutriscoreGrade,
     )
 
-    if (uid != null) {
+    if (uid != null && barcodeValue.trim().isNotEmpty()) {
       val path = "users/$uid/scans"
       try {
         db.collection("users").document(uid).collection("scans").document().set(
           hashMapOf(
             "userId" to uid,
-            "barcodeValue" to barcodeValue.take(128),
-            "barcodeFormat" to barcodeFormat.take(32),
+            "barcodeValue" to barcodeValue.trim().take(128),
+            "barcodeFormat" to safeFormat,
             "productName" to productName.take(160),
             "brand" to brand.take(100),
             "category" to category.take(80),
             "description" to description.take(600),
-            "sourceProvider" to sourceProvider.ifEmpty { "None" }.take(80),
-            "verificationStatus" to verificationStatus,
-            "scanResult" to scanResult,
+            "sourceProvider" to sourceProvider.trim().ifEmpty { "None" }.take(80),
+            "verificationStatus" to safeVerification,
+            "scanResult" to safeResult,
             "scannedAt" to FieldValue.serverTimestamp(),
           ),
         ).await()
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        FirestoreErrorHandler.handleFirestoreError(e, OperationType.CREATE, path, auth)
+        FirestoreErrorHandler.logFirestoreError(e, OperationType.CREATE, path, auth)
       }
     }
   }

@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "300226852296",
+    "project_id": "sharp-ceiling-nflln",
+    "storage_bucket": "sharp-ceiling-nflln.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:300226852296:android:0bf2abf6b3cf8c65cc7cfd",
+        "android_client_info": {
+          "package_name": "com.aistudio.scan2money.k7m4px"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "300226852296-kqatnmsvj0qm0nj6nbafimjm0misdosk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBxDpNjgLX6PmMPR6VY_sMEyuMr9SE_gs8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "300226852296-kqatnmsvj0qm0nj6nbafimjm0misdosk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
