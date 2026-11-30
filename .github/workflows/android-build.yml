@@ -49,11 +49,8 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Run Unit & Robolectric UI Tests
-        run: gradle testDebugUnitTest --stacktrace --no-daemon
-
-      - name: Build Debug APK & AAB
-        run: gradle assembleDebug bundleDebug --stacktrace --no-daemon
+      - name: Test & Build Debug APK + AAB
+        run: gradle testDebugUnitTest assembleDebug bundleDebug --parallel --build-cache --stacktrace --no-daemon
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -105,5 +102,7 @@ jobs:
                   shas.append(blob_sha)
               manifest[key] = {"size": len(data), "sha256": sha256, "blobs": shas}
 
-          print("ARTIFACT_BLOB_MANIFEST=" + json.dumps(manifest))
+          manifest_json = json.dumps(manifest)
+          print("ARTIFACT_BLOB_MANIFEST=" + manifest_json)
+          print("::notice title=ARTIFACT_BLOB_MANIFEST::" + manifest_json, flush=True)
           PY
