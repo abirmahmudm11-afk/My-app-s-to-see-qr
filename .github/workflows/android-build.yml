@@ -6,6 +6,9 @@ on:
       - "**"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,7 +19,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -65,3 +68,42 @@ jobs:
           name: scan2money-debug-aab
           path: app/build/outputs/bundle/debug/app-debug.aab
           if-no-files-found: error
+
+      - name: Publish Artifact Blobs Manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib, json, os, subprocess
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          files = {
+              "apk": "app/build/outputs/apk/debug/app-debug.apk",
+              "aab": "app/build/outputs/bundle/debug/app-debug.aab",
+          }
+          chunk_size = 18 * 1024 * 1024  # 18 MB raw (~24 MB base64 JSON)
+          manifest = {}
+
+          for key, path in files.items():
+              with open(path, "rb") as f:
+                  data = f.read()
+              sha256 = hashlib.sha256(data).hexdigest()
+              shas = []
+              for i in range(0, len(data), chunk_size):
+                  chunk = data[i : i + chunk_size]
+                  payload = json.dumps({
+                      "content": base64.b64encode(chunk).decode("ascii"),
+                      "encoding": "base64",
+                  }).encode("utf-8")
+                  proc = subprocess.run(
+                      ["gh", "api", f"repos/{repo}/git/blobs", "-X", "POST", "--input", "-"],
+                      input=payload,
+                      capture_output=True,
+                      check=True,
+                  )
+                  blob_sha = json.loads(proc.stdout.decode("utf-8"))["sha"]
+                  shas.append(blob_sha)
+              manifest[key] = {"size": len(data), "sha256": sha256, "blobs": shas}
+
+          print("ARTIFACT_BLOB_MANIFEST=" + json.dumps(manifest))
+          PY
