@@ -112,6 +112,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ScanContext
@@ -175,6 +177,20 @@ fun ScanScreen(
       ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
         PackageManager.PERMISSION_GRANTED,
     )
+  }
+  DisposableEffect(lifecycleOwner, context) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        hasCameraPermission = ContextCompat.checkSelfPermission(
+          context,
+          Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+    }
   }
   var torchEnabled by remember { mutableStateOf(false) }
   var hasFlashUnit by remember { mutableStateOf(false) }
@@ -1256,28 +1272,33 @@ private fun CameraXBarcodeViewfinder(
             val mediaImage = imageProxy.image
             if (mediaImage != null && scanner != null) {
               lastAnalyzedMs = nowMs
-              val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-              scanner.process(inputImage)
-                .addOnSuccessListener { barcodes ->
-                  if (isDisposed) return@addOnSuccessListener
-                  val match = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }
-                  if (match != null) {
-                    val value = match.rawValue.orEmpty()
-                    val fmt = SupportedBarcodeFormat.fromMlKitFormat(match.format)
-                    mainExecutor.execute {
-                      if (!isDisposed) {
-                        latestOnBarcodeDetected(value, fmt)
+              try {
+                val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+                scanner.process(inputImage)
+                  .addOnSuccessListener { barcodes ->
+                    if (isDisposed) return@addOnSuccessListener
+                    val match = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }
+                    if (match != null) {
+                      val value = match.rawValue.orEmpty()
+                      val fmt = SupportedBarcodeFormat.fromMlKitFormat(match.format)
+                      mainExecutor.execute {
+                        if (!isDisposed) {
+                          latestOnBarcodeDetected(value, fmt)
+                        }
                       }
                     }
                   }
-                }
-                .addOnCompleteListener {
-                  isProcessingFrame.set(false)
-                  imageProxy.close()
-                }
+                  .addOnCompleteListener {
+                    isProcessingFrame.set(false)
+                    runCatching { imageProxy.close() }
+                  }
+              } catch (_: Throwable) {
+                isProcessingFrame.set(false)
+                runCatching { imageProxy.close() }
+              }
             } else {
               isProcessingFrame.set(false)
-              imageProxy.close()
+              runCatching { imageProxy.close() }
             }
           }
 

@@ -628,7 +628,11 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                               onBack = { navController.popBackStack() },
                               onOpenDiscover = { navController.navigate(Routes.DISCOVER) },
                               onOpenScanItem = { scan ->
-                                when (val qr = BarcodeValidator.classifyQrPayload(scan.barcodeValue, SupportedBarcodeFormat.QR_CODE)) {
+                                val recordedFormat = SupportedBarcodeFormat.entries.firstOrNull {
+                                  it.label.equals(scan.barcodeFormat, ignoreCase = true) ||
+                                    it.name.equals(scan.barcodeFormat, ignoreCase = true)
+                                } ?: SupportedBarcodeFormat.CODE_128
+                                when (val qr = BarcodeValidator.classifyQrPayload(scan.barcodeValue, recordedFormat)) {
                                   is BarcodeValidator.QrPayloadResolution.WebUrl -> {
                                     if (!qr.embeddedBarcode.isNullOrBlank()) {
                                       navController.navigate(Routes.productDetail(qr.embeddedBarcode))

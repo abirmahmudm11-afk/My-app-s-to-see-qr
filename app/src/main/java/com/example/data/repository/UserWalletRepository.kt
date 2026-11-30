@@ -265,7 +265,7 @@ class UserWalletRepository(
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "users/$uid", auth)
+      FirestoreErrorHandler.logFirestoreError(e, OperationType.UPDATE, "users/$uid", auth)
     }
   }
 
