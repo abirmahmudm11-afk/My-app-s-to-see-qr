@@ -11,11 +11,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.AdminRole
 import com.example.data.model.AdminRoleName
@@ -246,6 +249,7 @@ class AppUiRobolectricTest {
 
     var watchedSource: String? = null
     var watchedCode: String? = null
+    val messages = mutableListOf<String>()
     composeTestRule.setContent {
       Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
         ScanScreen(
@@ -260,7 +264,7 @@ class AppUiRobolectricTest {
             watchedSource = source
             watchedCode = code
           },
-          onShowMessage = {},
+          onShowMessage = { messages.add(it) },
         )
       }
     }
@@ -281,10 +285,17 @@ class AppUiRobolectricTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithText("Promo Code Detected").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Code: BONUS100").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("scanner_watch_rewarded_ad_button").assertIsDisplayed().performClick()
+    val btnNode = composeTestRule.onNodeWithTag("scanner_watch_rewarded_ad_button")
+    btnNode.assertIsDisplayed()
+    val semNode = btnNode.fetchSemanticsNode()
+    btnNode.performClick()
     composeTestRule.waitForIdle()
-    assertEquals("QR_SCAN", watchedSource)
+    val afterPerformClick = watchedSource
+    assertEquals(
+      "afterPerformClick=$afterPerformClick btnBounds=${semNode.boundsInWindow} messages=$messages",
+      "QR_SCAN",
+      afterPerformClick,
+    )
     assertEquals("BONUS100", watchedCode)
   }
 

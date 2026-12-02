@@ -20,5 +20,5 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "SCAN2MONEY"
+rootProject.name = "Scan2Money"
 include(":app")

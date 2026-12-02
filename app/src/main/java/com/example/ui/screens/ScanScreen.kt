@@ -1,10 +1,12 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Size
+import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -13,6 +15,7 @@ import androidx.annotation.OptIn
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -34,12 +37,16 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,36 +57,49 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Paid
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -103,17 +123,25 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import com.example.data.model.ScanContext
 import com.example.domain.EarningsEngine
 import com.example.domain.SupportedBarcodeFormat
@@ -149,6 +177,7 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScanScreen(
   scannerViewModel: ScannerViewModel,
@@ -165,6 +194,7 @@ fun ScanScreen(
   onShowMessage: (String) -> Unit,
 ) {
   val context = LocalContext.current
+  val clipboardManager = LocalClipboardManager.current
   val lifecycleOwner = LocalLifecycleOwner.current
   val haptic = LocalHapticFeedback.current
   val uiState by scannerViewModel.uiState.collectAsStateWithLifecycle()
@@ -283,6 +313,21 @@ fun ScanScreen(
         isDecodingPhoto = false
         onShowMessage("Unable to open image file.")
       }
+    }
+  }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        hasCameraPermission = ContextCompat.checkSelfPermission(
+          context,
+          Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
     }
   }
 
@@ -696,338 +741,48 @@ fun ScanScreen(
         }
       }
 
-      AnimatedContent(
-        targetState = uiState,
-        transitionSpec = {
-          val dur = if (reducedMotion) 0 else 200
-          (fadeIn(tween(dur)) + slideInVertically(tween(dur, easing = FastOutSlowInEasing)) { it / 4 })
-            .togetherWith(fadeOut(tween(dur / 2)))
-        },
+      androidx.compose.animation.AnimatedVisibility(
+        visible = uiState is ScannerUiState.LookingUp,
+        enter = fadeIn(tween(if (reducedMotion) 0 else 180)) +
+          slideInVertically(tween(if (reducedMotion) 0 else 180, easing = FastOutSlowInEasing)) { it / 4 },
+        exit = fadeOut(tween(if (reducedMotion) 0 else 120)),
         modifier = Modifier
           .align(Alignment.BottomCenter)
-          .fillMaxWidth(),
-        label = "scannerOverlayCard",
-      ) { state ->
-        when (state) {
-          is ScannerUiState.LookingUp -> {
-            Box(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 20.dp),
-              contentAlignment = Alignment.Center,
-            ) {
-              Surface(
-                color = ViewfinderVoid.copy(alpha = 0.94f),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, SignalIndigoDark.copy(alpha = 0.6f)),
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                  CircularProgressIndicator(modifier = Modifier.size(18.dp), color = ReticleAmber, strokeWidth = 2.dp)
-                  Column {
-                    Text(
-                      text = "Looking up ${state.barcode}",
-                      style = MaterialTheme.typography.titleSmall,
-                      color = Color.White,
-                    )
-                    Text(
-                      text = state.format.label,
-                      style = MaterialTheme.typography.labelSmall,
-                      color = ViewfinderMuted,
-                    )
-                  }
-                }
-              }
-            }
-          }
-
-          is ScannerUiState.Matched -> {
+          .fillMaxWidth()
+          .padding(bottom = 20.dp),
+      ) {
+        val lookupState = uiState as? ScannerUiState.LookingUp
+        if (lookupState != null) {
+          Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+          ) {
             Surface(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp)
-                .testTag("scanner_matched_card"),
+              color = ViewfinderVoid.copy(alpha = 0.94f),
               shape = RoundedCornerShape(14.dp),
-              color = MaterialTheme.colorScheme.surface,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+              border = BorderStroke(1.dp, SignalIndigoDark.copy(alpha = 0.6f)),
             ) {
-              Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+              Row(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  VerificationLabel(statusRaw = state.product.verificationStatus)
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = ReticleAmber, strokeWidth = 2.dp)
+                Column {
                   Text(
-                    text = if (state.fromOfflineCache) "Offline Cache" else state.format.label,
+                    text = "Looking up ${lookupState.barcode}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                  )
+                  Text(
+                    text = lookupState.format.label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = ViewfinderMuted,
                   )
                 }
-                Text(state.product.name, style = MaterialTheme.typography.titleLarge)
-                Text(
-                  text = listOfNotNull(
-                    state.product.brand.takeIf { it.isNotBlank() },
-                    state.barcode,
-                  ).joinToString(" · "),
-                  style = TabularDataStyle,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                ScanRewardAdUnlockButton(
-                  adLoadState = adLoadState,
-                  onClick = { onWatchRewardedAdForScan("BARCODE_SCAN", state.barcode) },
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                  AnimatedOutlinedButton(
-                    onClick = { scannerViewModel.resetScanner() },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                  ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Scan Next")
-                  }
-                  AnimatedButton(
-                    onClick = {
-                      val code = state.barcode
-                      scannerViewModel.resetScanner()
-                      onOpenProductDetail(code)
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                  ) {
-                    Text("Inspect Item")
-                  }
-                }
               }
             }
           }
-
-          is ScannerUiState.NotFound -> {
-            Surface(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-              shape = RoundedCornerShape(14.dp),
-              color = MaterialTheme.colorScheme.surface,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            ) {
-              Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                Text("Not Found in Catalog", style = MaterialTheme.typography.titleMedium)
-                Text(
-                  text = "Barcode ${state.barcode} (${state.format.label}) was saved to History. Claim your scan reward via a short ad or add item details.",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                ScanRewardAdUnlockButton(
-                  adLoadState = adLoadState,
-                  onClick = { onWatchRewardedAdForScan("BARCODE_SCAN", state.barcode) },
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                  AnimatedOutlinedButton(
-                    onClick = { scannerViewModel.resetScanner() },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                  ) {
-                    Text("Scan Again")
-                  }
-                  AnimatedButton(
-                    onClick = {
-                      val code = state.barcode
-                      scannerViewModel.resetScanner()
-                      onOpenProductDetail(code)
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                  ) {
-                    Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add Product")
-                  }
-                }
-              }
-            }
-          }
-
-          is ScannerUiState.QrUrlDetected -> {
-            Surface(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-              shape = RoundedCornerShape(14.dp),
-              color = MaterialTheme.colorScheme.surface,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            ) {
-              Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Text("QR Product Link", style = MaterialTheme.typography.titleMedium)
-                  Text(state.format.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                }
-                Text(
-                  text = state.url,
-                  style = TabularDataStyle,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis,
-                )
-                ScanRewardAdUnlockButton(
-                  adLoadState = adLoadState,
-                  onClick = { onWatchRewardedAdForScan("QR_SCAN", state.url) },
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  AnimatedOutlinedButton(
-                    onClick = { scannerViewModel.resetScanner() },
-                    shape = RoundedCornerShape(10.dp),
-                  ) {
-                    Text("Dismiss")
-                  }
-                  if (!state.embeddedBarcode.isNullOrBlank()) {
-                    AnimatedButton(
-                      onClick = { scannerViewModel.lookupEmbeddedBarcode(state.embeddedBarcode) },
-                      modifier = Modifier.weight(1f),
-                      shape = RoundedCornerShape(10.dp),
-                    ) {
-                      Text("Inspect GTIN")
-                    }
-                  }
-                  AnimatedButton(
-                    onClick = {
-                      val target = state.url
-                      scannerViewModel.resetScanner()
-                      runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
-                      }.onFailure {
-                        onShowMessage("No browser available to open URL.")
-                      }
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                  ) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Open Link")
-                  }
-                }
-              }
-            }
-          }
-
-          is ScannerUiState.QrPromoDetected -> {
-            Surface(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-              shape = RoundedCornerShape(14.dp),
-              color = MaterialTheme.colorScheme.surface,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            ) {
-              Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Rounded.LocalOffer, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    Text("Promo Code Detected", style = MaterialTheme.typography.titleMedium)
-                  }
-                  Text(state.format.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                }
-                Surface(
-                  color = MaterialTheme.colorScheme.secondaryContainer,
-                  shape = RoundedCornerShape(8.dp),
-                ) {
-                  Text(
-                    text = "Code: ${state.promoCode}",
-                    style = TabularDataStyle.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                  )
-                }
-                ScanRewardAdUnlockButton(
-                  adLoadState = adLoadState,
-                  onClick = { onWatchRewardedAdForScan("QR_SCAN", state.promoCode) },
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                  AnimatedOutlinedButton(
-                    onClick = { scannerViewModel.resetScanner() },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                  ) {
-                    Text("Dismiss")
-                  }
-                  AnimatedButton(
-                    onClick = {
-                      val hint = state.campaignHint ?: state.promoCode
-                      scannerViewModel.resetScanner()
-                      onShowMessage("Promo '$hint' applied to receipt claim.")
-                      onOpenRewardsOrPromo(state.campaignHint)
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                  ) {
-                    Text("Claim Promo")
-                  }
-                }
-              }
-            }
-          }
-
-          is ScannerUiState.Error -> {
-            Surface(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-              shape = RoundedCornerShape(14.dp),
-              color = MaterialTheme.colorScheme.surface,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            ) {
-              Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                Text("Could Not Read Code", style = MaterialTheme.typography.titleMedium)
-                Text(state.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                  AnimatedOutlinedButton(
-                    onClick = { showManualDialog = true },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                  ) {
-                    Text("Enter Manually")
-                  }
-                  AnimatedButton(
-                    onClick = { scannerViewModel.resetScanner() },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                  ) {
-                    Text("Try Again")
-                  }
-                }
-              }
-            }
-          }
-
-          ScannerUiState.Idle -> Unit
         }
       }
     }
@@ -1186,9 +941,490 @@ fun ScanScreen(
       }
     }
   }
+  // Material 3 Bottom Sheet displaying ML Kit & CameraX QR / Barcode Scan Results
+  val terminalScanResult = when (uiState) {
+    is ScannerUiState.Matched,
+    is ScannerUiState.NotFound,
+    is ScannerUiState.QrUrlDetected,
+    is ScannerUiState.QrPromoDetected,
+    is ScannerUiState.Error,
+    -> uiState
+    ScannerUiState.Idle,
+    is ScannerUiState.LookingUp,
+    -> null
+  }
+
+  if (terminalScanResult != null) {
+    BackHandler {
+      scannerViewModel.resetScanner()
+    }
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .pointerInput(Unit) {
+          awaitPointerEventScope {
+            while (true) {
+              val ev = awaitPointerEvent()
+              onShowMessage("BOX_EV:${ev.type}:${ev.changes.firstOrNull()?.position}:${ev.changes.firstOrNull()?.isConsumed}")
+            }
+          }
+        },
+      contentAlignment = Alignment.Center,
+    ) {
+      Surface(
+        modifier = Modifier
+          .fillMaxWidth()
+          .widthIn(max = 640.dp)
+          .pointerInput(Unit) {
+            awaitPointerEventScope {
+              while (true) {
+                val ev = awaitPointerEvent()
+                onShowMessage("SURF_EV:${ev.type}:${ev.changes.firstOrNull()?.position}:${ev.changes.firstOrNull()?.isConsumed}")
+              }
+            }
+          },
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+        tonalElevation = 6.dp,
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(top = 10.dp, bottom = 24.dp)
+            .testTag("scanner_result_bottom_sheet"),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+          ) {
+            BottomSheetDefaults.DragHandle()
+          }
+          val state = terminalScanResult
+          when (state) {
+          is ScannerUiState.Matched -> {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("scanner_matched_card"),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  VerificationLabel(statusRaw = state.product.verificationStatus)
+                  Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(6.dp),
+                  ) {
+                    Text(
+                      text = if (state.fromOfflineCache) "Offline Cache" else state.format.label,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                  }
+                }
+                AnimatedIconButton(
+                  onClick = { scannerViewModel.resetScanner() },
+                  modifier = Modifier.testTag("scanner_sheet_close_button"),
+                ) {
+                  Icon(Icons.Rounded.Close, contentDescription = "Close scan result")
+                }
+              }
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                if (state.product.imageUrl.isNotBlank()) {
+                  AsyncImage(
+                    model = state.product.imageUrl,
+                    contentDescription = state.product.name,
+                    modifier = Modifier
+                      .size(64.dp)
+                      .clip(RoundedCornerShape(12.dp))
+                      .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentScale = ContentScale.Crop,
+                  )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  Text(state.product.name, style = MaterialTheme.typography.titleLarge)
+                  Text(
+                    text = listOfNotNull(
+                      state.product.brand.takeIf { it.isNotBlank() },
+                      state.barcode,
+                    ).joinToString(" · "),
+                    style = TabularDataStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                AnimatedIconButton(
+                  onClick = {
+                    clipboardManager.setText(AnnotatedString(state.barcode))
+                    onShowMessage("Barcode copied: ${state.barcode}")
+                  },
+                  modifier = Modifier.testTag("scanner_copy_code_button"),
+                ) {
+                  Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy barcode")
+                }
+              }
+
+              HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+              ScanRewardAdUnlockButton(
+                adLoadState = adLoadState,
+                onClick = { onWatchRewardedAdForScan("BARCODE_SCAN", state.barcode) },
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AnimatedOutlinedButton(
+                  onClick = { scannerViewModel.resetScanner() },
+                  modifier = Modifier.weight(1f),
+                  shape = RoundedCornerShape(10.dp),
+                ) {
+                  Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text("Scan Next")
+                }
+                AnimatedButton(
+                  onClick = {
+                    val code = state.barcode
+                    scannerViewModel.resetScanner()
+                    onOpenProductDetail(code)
+                  },
+                  modifier = Modifier.weight(1f),
+                  shape = RoundedCornerShape(10.dp),
+                ) {
+                  Text("Inspect Item")
+                }
+              }
+            }
+          }
+
+          is ScannerUiState.NotFound -> {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Not Found in Catalog", style = MaterialTheme.typography.titleLarge)
+              }
+              AnimatedIconButton(
+                onClick = { scannerViewModel.resetScanner() },
+                modifier = Modifier.testTag("scanner_sheet_close_button"),
+              ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close scan result")
+              }
+            }
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceVariant,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(state.format.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                  Text(state.barcode, style = TabularDataStyle)
+                }
+                AnimatedIconButton(
+                  onClick = {
+                    clipboardManager.setText(AnnotatedString(state.barcode))
+                    onShowMessage("Value copied: ${state.barcode}")
+                  },
+                  modifier = Modifier.testTag("scanner_copy_code_button"),
+                ) {
+                  Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy scanned code")
+                }
+              }
+            }
+            Text(
+              text = "Saved to Scan History. Claim your scan reward via a short ad or submit product details.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            ScanRewardAdUnlockButton(
+              adLoadState = adLoadState,
+              onClick = { onWatchRewardedAdForScan("BARCODE_SCAN", state.barcode) },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              AnimatedOutlinedButton(
+                onClick = { scannerViewModel.resetScanner() },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Text("Scan Again")
+              }
+              AnimatedButton(
+                onClick = {
+                  val code = state.barcode
+                  scannerViewModel.resetScanner()
+                  onOpenProductDetail(code)
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Add Product")
+              }
+            }
+          }
+
+          is ScannerUiState.QrUrlDetected -> {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("QR Product Link", style = MaterialTheme.typography.titleLarge)
+              }
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+                  Text(
+                    state.format.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                  )
+                }
+                AnimatedIconButton(
+                  onClick = { scannerViewModel.resetScanner() },
+                  modifier = Modifier.testTag("scanner_sheet_close_button"),
+                ) {
+                  Icon(Icons.Rounded.Close, contentDescription = "Close scan result")
+                }
+              }
+            }
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceVariant,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text(
+                  text = state.url,
+                  style = TabularDataStyle,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 3,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
+                AnimatedIconButton(
+                  onClick = {
+                    clipboardManager.setText(AnnotatedString(state.url))
+                    onShowMessage("URL copied to clipboard.")
+                  },
+                  modifier = Modifier.testTag("scanner_copy_code_button"),
+                ) {
+                  Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy QR link")
+                }
+              }
+            }
+            ScanRewardAdUnlockButton(
+              adLoadState = adLoadState,
+              onClick = { onWatchRewardedAdForScan("QR_SCAN", state.url) },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              AnimatedOutlinedButton(
+                onClick = { scannerViewModel.resetScanner() },
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Text("Dismiss")
+              }
+              if (!state.embeddedBarcode.isNullOrBlank()) {
+                AnimatedButton(
+                  onClick = { scannerViewModel.lookupEmbeddedBarcode(state.embeddedBarcode) },
+                  modifier = Modifier.weight(1f),
+                  shape = RoundedCornerShape(10.dp),
+                ) {
+                  Text("Inspect GTIN")
+                }
+              }
+              AnimatedButton(
+                onClick = {
+                  val target = state.url
+                  scannerViewModel.resetScanner()
+                  runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                  }.onFailure {
+                    onShowMessage("No browser available to open URL.")
+                  }
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Open Link")
+              }
+            }
+          }
+
+          is ScannerUiState.QrPromoDetected -> {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.LocalOffer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Promo Code Detected", style = MaterialTheme.typography.titleLarge)
+              }
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+                  Text(
+                    state.format.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                  )
+                }
+                AnimatedIconButton(
+                  onClick = { scannerViewModel.resetScanner() },
+                  modifier = Modifier.testTag("scanner_sheet_close_button"),
+                ) {
+                  Icon(Icons.Rounded.Close, contentDescription = "Close scan result")
+                }
+              }
+            }
+            Surface(
+              color = MaterialTheme.colorScheme.secondaryContainer,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text(
+                  text = "Code: ${state.promoCode}",
+                  style = TabularDataStyle.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
+                  modifier = Modifier.weight(1f),
+                )
+                AnimatedIconButton(
+                  onClick = {
+                    clipboardManager.setText(AnnotatedString(state.promoCode))
+                    onShowMessage("Promo code copied: ${state.promoCode}")
+                  },
+                  modifier = Modifier.testTag("scanner_copy_code_button"),
+                ) {
+                  Icon(
+                    Icons.Rounded.ContentCopy,
+                    contentDescription = "Copy promo code",
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                  )
+                }
+              }
+            }
+            ScanRewardAdUnlockButton(
+              adLoadState = adLoadState,
+              onClick = { onWatchRewardedAdForScan("QR_SCAN", state.promoCode) },
+              onTrace = onShowMessage,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              AnimatedOutlinedButton(
+                onClick = { scannerViewModel.resetScanner() },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Text("Dismiss")
+              }
+              AnimatedButton(
+                onClick = {
+                  val hint = state.campaignHint ?: state.promoCode
+                  scannerViewModel.resetScanner()
+                  onShowMessage("Promo '$hint' applied to receipt claim.")
+                  onOpenRewardsOrPromo(state.campaignHint)
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Text("Claim Promo")
+              }
+            }
+          }
+
+          is ScannerUiState.Error -> {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                Text("Could Not Read Code", style = MaterialTheme.typography.titleLarge)
+              }
+              AnimatedIconButton(
+                onClick = { scannerViewModel.resetScanner() },
+                modifier = Modifier.testTag("scanner_sheet_close_button"),
+              ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close scan error")
+              }
+            }
+            Text(state.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              AnimatedOutlinedButton(
+                onClick = {
+                  scannerViewModel.resetScanner()
+                  showManualDialog = true
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Text("Enter Manually")
+              }
+              AnimatedButton(
+                onClick = { scannerViewModel.resetScanner() },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Text("Try Again")
+              }
+            }
+          }
+
+          ScannerUiState.Idle,
+          is ScannerUiState.LookingUp,
+          -> Unit
+        }
+        }
+      }
+    }
+  }
   }
 }
 
+@SuppressLint("ClickableViewAccessibility")
 @OptIn(ExperimentalGetImage::class)
 @Composable
 private fun CameraXBarcodeViewfinder(
@@ -1218,6 +1454,16 @@ private fun CameraXBarcodeViewfinder(
     var cameraRef: Camera? = null
     var isDisposed = false
     var lastAnalyzedMs = 0L
+
+    previewView.setOnTouchListener { _, event ->
+      if (event.action == MotionEvent.ACTION_UP) {
+        val activeCamera = cameraRef ?: return@setOnTouchListener false
+        val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+        val action = FocusMeteringAction.Builder(point).build()
+        runCatching { activeCamera.cameraControl.startFocusAndMetering(action) }
+      }
+      true
+    }
 
     cameraProviderFuture.addListener(
       {
@@ -1297,6 +1543,7 @@ private fun CameraXBarcodeViewfinder(
 
     onDispose {
       isDisposed = true
+      previewView.setOnTouchListener(null)
       runCatching { cameraRef?.cameraControl?.enableTorch(false) }
       runCatching { providerRef?.unbindAll() }
     }
@@ -1602,12 +1849,21 @@ private fun ScanningReticleOverlay(
 private fun ScanRewardAdUnlockButton(
   adLoadState: RewardedAdLoadState,
   onClick: () -> Unit,
+  onTrace: (String) -> Unit = {},
 ) {
   AnimatedButton(
     onClick = onClick,
     enabled = adLoadState !is RewardedAdLoadState.Showing,
     modifier = Modifier
       .fillMaxWidth()
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) {
+            val ev = awaitPointerEvent()
+            onTrace("BTN_EV:${ev.type}:${ev.changes.firstOrNull()?.isConsumed}")
+          }
+        }
+      }
       .testTag("scanner_watch_rewarded_ad_button"),
     shape = RoundedCornerShape(10.dp),
     colors = ButtonDefaults.buttonColors(

@@ -271,13 +271,13 @@ private fun Scan2MoneyRoot(container: AppContainer) {
               ) {
                 Icon(
                   imageVector = Icons.Rounded.QrCodeScanner,
-                  contentDescription = "SCAN2MONEY",
+                  contentDescription = "Scan2Money",
                   tint = MaterialTheme.colorScheme.primary,
                   modifier = Modifier.padding(16.dp).size(40.dp),
                 )
               }
               Text(
-                text = "SCAN2MONEY",
+                text = "Scan2Money",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
               )

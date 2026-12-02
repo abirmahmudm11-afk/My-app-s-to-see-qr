@@ -1049,72 +1049,109 @@ fun PrivacySettingsScreen(
       .atmosphericBackdrop(),
     contentAlignment = Alignment.TopCenter,
   ) {
-    Column(
+    LazyColumn(
       modifier = Modifier
         .widthIn(max = 860.dp)
-        .fillMaxSize()
-        .padding(16.dp),
+        .fillMaxSize(),
+      contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        AnimatedIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-        Text("Privacy & Data Controls", style = MaterialTheme.typography.titleLarge)
+      item {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          AnimatedIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+          Text("Privacy & Data Safety", style = MaterialTheme.typography.titleLarge)
+        }
       }
-      Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-      ) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+      item {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text("Campaign & Partner Updates", style = MaterialTheme.typography.titleMedium)
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Data Collection & Processing Summary", style = MaterialTheme.typography.titleMedium)
             Text(
-              text = "Optional notices when new retail offers launch",
+              text = "• Camera & Photos: Processed strictly on-device via Google ML Kit Barcode Scanning. Raw camera frames and gallery photos are never uploaded.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = "• Product Lookups: Scanned GTIN/EAN/UPC codes are queried against Open Food Facts & Open Prices public APIs and synced catalog records.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = "• Account & Wallet Sync: Google Sign-In email and Firebase UID are stored in Cloud Firestore to protect your points, ad earnings share, and withdrawal ledger.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = "• Advertising (Google AdMob): Banner and rewarded video ads use Google Mobile Ads SDK identifiers to deliver ads and credit 10% of impression value upon completion.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          Switch(
-            checked = uiState.preferences.marketingConsent,
-            onCheckedChange = onToggleMarketing,
-          )
+        }
+      }
+      item {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Campaign & Partner Updates", style = MaterialTheme.typography.titleMedium)
+              Text(
+                text = "Optional notices when new retail offers launch",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Switch(
+              checked = uiState.preferences.marketingConsent,
+              onCheckedChange = onToggleMarketing,
+            )
+          }
         }
       }
 
-      Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
-      ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("Request Account Deletion", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
-          Text(
-            text = "Submits an auditable deletion request for your Firestore user profile and marks your account as DELETION_REQUESTED.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          OutlinedTextField(
-            value = reason,
-            onValueChange = { reason = it },
-            label = { Text("Optional reason") },
-            modifier = Modifier.fillMaxWidth(),
-          )
-          AnimatedButton(
-            onClick = { onRequestDeletion(reason) },
-            enabled = uiState.firebaseUser != null,
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(if (uiState.firebaseUser == null) "Sign In Required" else "Submit Deletion Request")
+      item {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Request Account Deletion", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+            Text(
+              text = "Submits an auditable deletion request for your Firestore user profile and marks your account as DELETION_REQUESTED.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+              value = reason,
+              onValueChange = { reason = it },
+              label = { Text("Optional reason") },
+              modifier = Modifier.fillMaxWidth(),
+            )
+            AnimatedButton(
+              onClick = { onRequestDeletion(reason) },
+              enabled = uiState.firebaseUser != null,
+              colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(8.dp))
+              Text(if (uiState.firebaseUser == null) "Sign In Required" else "Submit Deletion Request")
+            }
           }
         }
       }
@@ -1152,7 +1189,7 @@ fun TermsRulesScreen(onBack: () -> Unit) {
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("1. Open Food Facts Attribution", style = MaterialTheme.typography.titleMedium)
             Text(
-              text = "Product metadata retrieved from Open Food Facts is provided under the Open Database License (ODbL) by Open Food Facts contributors.",
+              text = "Product metadata retrieved from Open Food Facts and Open Prices is provided under the Open Database License (ODbL) by Open Food Facts contributors.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1164,7 +1201,13 @@ fun TermsRulesScreen(onBack: () -> Unit) {
             )
             Text("3. Verified Rewards & Ad Earnings Ledger", style = MaterialTheme.typography.titleMedium)
             Text(
-              text = "Points (PTS) require admin review of SHA-256 hashed receipt submissions before credit, while completed rewarded ads credit 10% of ad value in USD toward Binance USDT BEP-20 withdrawals.",
+              text = "Points (PTS) require admin review of SHA-256 hashed receipt submissions before credit. Completed rewarded ads credit 10% of the ad impression value in USD toward Binance USDT (BEP-20) withdrawal requests once available balance reaches $1.00 USD.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text("4. Trademark & Distribution Notice", style = MaterialTheme.typography.titleMedium)
+            Text(
+              text = "Scan2Money is an independent application and is not affiliated with or endorsed by Binance. Withdrawals are processed manually by app administrators to user-provided BEP-20 wallet addresses.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
