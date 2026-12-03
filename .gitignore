@@ -7,3 +7,5 @@ dist-ssr
 *.local
 *.log
 *-debug.log
+*.jks
+my-upload-key*
