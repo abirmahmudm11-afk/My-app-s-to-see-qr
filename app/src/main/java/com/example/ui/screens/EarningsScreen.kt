@@ -7,7 +7,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -106,7 +105,7 @@ fun EarningsScreen(
   var amountText by remember { mutableStateOf("1.00") }
   var validationError by remember { mutableStateOf<String?>(null) }
 
-  BoxWithConstraints(
+  Box(
     modifier = Modifier
       .fillMaxSize()
       .atmosphericBackdrop(),

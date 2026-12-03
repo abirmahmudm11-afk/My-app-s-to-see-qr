@@ -20,6 +20,8 @@ object Routes {
   const val PRIVACY_SETTINGS = "privacy_settings"
   const val TERMS_RULES = "terms_rules"
   const val HELP_SUPPORT = "help_support"
+  const val TUTORIAL = "tutorial"
+  const val ABOUT = "about"
   const val ADMIN_CONSOLE = "admin_console"
 
   fun productDetail(barcode: String): String = "product/${android.net.Uri.encode(barcode)}"

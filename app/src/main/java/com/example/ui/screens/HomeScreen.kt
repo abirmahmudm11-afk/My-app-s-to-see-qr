@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -78,6 +80,7 @@ import com.example.ui.components.AdMobBannerSlot
 import com.example.ui.components.AnimatedButton
 import com.example.ui.components.AnimatedIconButton
 import com.example.ui.components.AnimatedOutlinedButton
+import com.example.ui.components.AnimatedTextButton
 import com.example.ui.components.GlowingPillBadge
 import com.example.ui.components.GuestModeBanner
 import com.example.ui.components.LivePulseDot
@@ -110,6 +113,8 @@ fun HomeScreen(
   onOpenScanHistory: () -> Unit,
   onOpenAdmin: () -> Unit,
   onSignInRequested: () -> Unit,
+  onOpenTutorial: () -> Unit = {},
+  onDismissTutorial: () -> Unit = {},
 ) {
   val unreadCount = remember(uiState.notifications) { uiState.notifications.count { !it.read } }
   val market = remember(uiState.preferences.countryCode) { MarketConfig.findByCountry(uiState.preferences.countryCode) }
@@ -224,6 +229,100 @@ fun HomeScreen(
       if (uiState.firebaseUser == null) {
         item {
           GuestModeBanner(onSignInClick = onSignInRequested)
+        }
+      }
+
+      if (!uiState.preferences.tutorialCompleted) {
+        item {
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("home_tutorial_banner"),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+          ) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Surface(
+                  color = MaterialTheme.colorScheme.primaryContainer,
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.size(44.dp),
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                      imageVector = Icons.Rounded.School,
+                      contentDescription = "New User Tutorial",
+                      tint = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(24.dp),
+                    )
+                  }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Text(
+                      text = "New to Scan2Money?",
+                      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Surface(
+                      color = MaterialTheme.colorScheme.primaryContainer,
+                      shape = RoundedCornerShape(6.dp),
+                    ) {
+                      Text(
+                        text = "5 STEPS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
+                  Text(
+                    text = "Learn how to scan barcodes, earn 10% rewarded ad USD, and withdraw USDT.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                AnimatedButton(
+                  onClick = onOpenTutorial,
+                  shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("home_start_tutorial_button"),
+                ) {
+                  Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("Start Tutorial")
+                }
+                AnimatedTextButton(
+                  onClick = onDismissTutorial,
+                  modifier = Modifier
+                    .height(48.dp)
+                    .testTag("home_dismiss_tutorial_button"),
+                ) {
+                  Text("Dismiss")
+                }
+              }
+            }
+          }
         }
       }
 

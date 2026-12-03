@@ -428,6 +428,12 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     }
   }
 
+  fun setTutorialCompleted(completed: Boolean) {
+    viewModelScope.launch {
+      container.preferencesDataStore.setTutorialCompleted(completed)
+    }
+  }
+
   fun enterGuestMode() {
     viewModelScope.launch {
       container.preferencesDataStore.setOnboardingCompleted(true)

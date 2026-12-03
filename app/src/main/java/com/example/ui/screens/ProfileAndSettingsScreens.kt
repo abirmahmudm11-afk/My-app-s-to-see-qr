@@ -40,12 +40,14 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -102,6 +104,8 @@ fun ProfileScreen(
   onOpenPrivacy: () -> Unit,
   onOpenTerms: () -> Unit,
   onOpenHelp: () -> Unit,
+  onOpenTutorial: () -> Unit = {},
+  onOpenAbout: () -> Unit = {},
   onOpenAdmin: () -> Unit,
   onToggleDarkTheme: (Boolean) -> Unit,
   onToggleReducedMotion: (Boolean) -> Unit,
@@ -370,11 +374,35 @@ fun ProfileScreen(
               )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Box(
+              modifier = Modifier
+                .clickable(onClick = onOpenTutorial)
+                .testTag("profile_tutorial_row"),
+            ) {
+              SettingsRowItem(
+                icon = Icons.Rounded.School,
+                title = "New User Tutorial",
+                subtitle = "5-step interactive walkthrough for scanning & USDT payouts",
+              )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             Box(modifier = Modifier.clickable(onClick = onOpenHelp)) {
               SettingsRowItem(
                 icon = Icons.AutoMirrored.Rounded.HelpOutline,
                 title = "Help & Scanner Guide",
                 subtitle = "Supported formats & troubleshooting",
+              )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Box(
+              modifier = Modifier
+                .clickable(onClick = onOpenAbout)
+                .testTag("profile_about_row"),
+            ) {
+              SettingsRowItem(
+                icon = Icons.Rounded.Info,
+                title = "About Scan2Money",
+                subtitle = "App version, privacy policy & support contact",
               )
             }
           }
@@ -1219,7 +1247,10 @@ fun TermsRulesScreen(onBack: () -> Unit) {
 }
 
 @Composable
-fun HelpSupportScreen(onBack: () -> Unit) {
+fun HelpSupportScreen(
+  onBack: () -> Unit,
+  onOpenTutorial: () -> Unit = {},
+) {
   val context = LocalContext.current
   val firebaseProjectId = remember(context) { context.getString(R.string.project_id) }
   val firestoreDbId = remember(context) { context.getString(R.string.firestore_database_id) }
@@ -1241,6 +1272,20 @@ fun HelpSupportScreen(onBack: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           AnimatedIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
           Text("Help & Scanner Guide", style = MaterialTheme.typography.titleLarge)
+        }
+      }
+      item {
+        AnimatedButton(
+          onClick = onOpenTutorial,
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("help_open_tutorial_button"),
+        ) {
+          Icon(Icons.Rounded.School, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(8.dp))
+          Text("Launch Interactive New User Tutorial")
         }
       }
       item {

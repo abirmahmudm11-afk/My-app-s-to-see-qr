@@ -90,6 +90,7 @@ import com.example.domain.BarcodeValidator
 import com.example.domain.SupportedBarcodeFormat
 import com.example.ui.components.rememberRewardedAdController
 import com.example.ui.navigation.Routes
+import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AdminConsoleScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CountryLanguageScreen
@@ -109,6 +110,7 @@ import com.example.ui.screens.ScanHistoryScreen
 import com.example.ui.screens.ScanScreen
 import com.example.ui.screens.TermsRulesScreen
 import com.example.ui.screens.TransactionDetailScreen
+import com.example.ui.screens.TutorialScreen
 import com.example.ui.theme.LocalAnimatedVisibilityScope
 import com.example.ui.theme.LocalSharedTransitionScope
 import com.example.ui.theme.Scan2MoneyTheme
@@ -459,6 +461,8 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                               onOpenScanHistory = { navigateTopLevel(Routes.SCAN_HISTORY) },
                               onOpenAdmin = { navController.navigate(Routes.ADMIN_CONSOLE) },
                               onSignInRequested = { forceAuthModal = true },
+                              onOpenTutorial = { navController.navigate(Routes.TUTORIAL) },
+                              onDismissTutorial = { mainViewModel.setTutorialCompleted(true) },
                             )
                           }
                         }
@@ -539,6 +543,8 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                             onOpenPrivacy = { navController.navigate(Routes.PRIVACY_SETTINGS) },
                             onOpenTerms = { navController.navigate(Routes.TERMS_RULES) },
                             onOpenHelp = { navController.navigate(Routes.HELP_SUPPORT) },
+                            onOpenTutorial = { navController.navigate(Routes.TUTORIAL) },
+                            onOpenAbout = { navController.navigate(Routes.ABOUT) },
                             onOpenAdmin = { navController.navigate(Routes.ADMIN_CONSOLE) },
                             onToggleDarkTheme = { mainViewModel.setDarkTheme(it) },
                             onToggleReducedMotion = { mainViewModel.setReducedMotion(it) },
@@ -693,7 +699,39 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                         }
 
                         composable(Routes.HELP_SUPPORT) {
-                          HelpSupportScreen(onBack = { navController.popBackStack() })
+                          HelpSupportScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenTutorial = { navController.navigate(Routes.TUTORIAL) },
+                          )
+                        }
+
+                        composable(Routes.TUTORIAL) {
+                          TutorialScreen(
+                            reducedMotion = reducedMotion,
+                            onBack = { navController.popBackStack() },
+                            onComplete = {
+                              mainViewModel.setTutorialCompleted(true)
+                              navController.popBackStack()
+                            },
+                            onLaunchRoute = { target ->
+                              mainViewModel.setTutorialCompleted(true)
+                              if (target in topLevelRoutes) {
+                                navigateTopLevel(target)
+                              } else {
+                                navController.navigate(target)
+                              }
+                            },
+                          )
+                        }
+
+                        composable(Routes.ABOUT) {
+                          AboutScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenPrivacyPolicy = { navController.navigate(Routes.PRIVACY_SETTINGS) },
+                            onOpenTerms = { navController.navigate(Routes.TERMS_RULES) },
+                            onOpenHelp = { navController.navigate(Routes.HELP_SUPPORT) },
+                            onShowMessage = { msg -> mainViewModel.showFeedback(msg) },
+                          )
                         }
 
                         composable(Routes.ADMIN_CONSOLE) {

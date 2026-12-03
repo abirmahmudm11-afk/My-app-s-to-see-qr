@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
@@ -249,7 +248,6 @@ class AppUiRobolectricTest {
 
     var watchedSource: String? = null
     var watchedCode: String? = null
-    val messages = mutableListOf<String>()
     composeTestRule.setContent {
       Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
         ScanScreen(
@@ -264,7 +262,7 @@ class AppUiRobolectricTest {
             watchedSource = source
             watchedCode = code
           },
-          onShowMessage = { messages.add(it) },
+          onShowMessage = {},
         )
       }
     }
@@ -285,17 +283,11 @@ class AppUiRobolectricTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithText("Promo Code Detected").assertIsDisplayed()
-    val btnNode = composeTestRule.onNodeWithTag("scanner_watch_rewarded_ad_button")
-    btnNode.assertIsDisplayed()
-    val semNode = btnNode.fetchSemanticsNode()
-    btnNode.performClick()
+    composeTestRule.onNodeWithTag("scanner_watch_rewarded_ad_button")
+      .assertIsDisplayed()
+      .performClick()
     composeTestRule.waitForIdle()
-    val afterPerformClick = watchedSource
-    assertEquals(
-      "afterPerformClick=$afterPerformClick btnBounds=${semNode.boundsInWindow} messages=$messages",
-      "QR_SCAN",
-      afterPerformClick,
-    )
+    assertEquals("QR_SCAN", watchedSource)
     assertEquals("BONUS100", watchedCode)
   }
 
@@ -623,5 +615,161 @@ class AppUiRobolectricTest {
     composeTestRule.onNodeWithTag("profile_dark_theme_switch").performClick()
     composeTestRule.waitForIdle()
     assertEquals(true, toggledTo)
+  }
+
+  @Test
+  fun aboutScreenDisplaysVersionPrivacyPolicyAndSupportActions() {
+    var privacyClicked = false
+    var termsClicked = false
+    var helpClicked = false
+    var backClicked = false
+    var copiedMessage: String? = null
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        com.example.ui.screens.AboutScreen(
+          onBack = { backClicked = true },
+          onOpenPrivacyPolicy = { privacyClicked = true },
+          onOpenTerms = { termsClicked = true },
+          onOpenHelp = { helpClicked = true },
+          onShowMessage = { copiedMessage = it },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("about_version_text")
+      .assertIsDisplayed()
+      .assertTextContains("Version ${BuildConfig.VERSION_NAME}", substring = true)
+
+    composeTestRule.onNodeWithTag("about_privacy_policy_button")
+      .performScrollTo()
+      .performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(privacyClicked)
+
+    composeTestRule.onNodeWithTag("about_terms_button")
+      .performScrollTo()
+      .performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(termsClicked)
+
+    composeTestRule.onNodeWithTag("about_help_button")
+      .performScrollTo()
+      .performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(helpClicked)
+
+    composeTestRule.onNodeWithTag("about_support_email_text")
+      .performScrollTo()
+      .assertIsDisplayed()
+      .assertTextContains("abirmahmudm11@gmail.com", substring = true)
+
+    composeTestRule.onNodeWithTag("about_copy_support_button")
+      .performScrollTo()
+      .performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("Copied abirmahmudm11@gmail.com", copiedMessage)
+
+    composeTestRule.onNodeWithTag("about_back_button").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(backClicked)
+  }
+
+  @Test
+  fun tutorialScreenStepsThroughAllFiveStepsAndCompletes() {
+    var completed = false
+    var launchedRoute: String? = null
+    var backClicked = false
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        com.example.ui.screens.TutorialScreen(
+          reducedMotion = true,
+          onBack = { backClicked = true },
+          onComplete = { completed = true },
+          onLaunchRoute = { launchedRoute = it },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("tutorial_step_counter")
+      .assertIsDisplayed()
+      .assertTextContains("Step 1 of 5")
+    composeTestRule.onNodeWithTag("tutorial_step_title")
+      .assertTextContains("Scan Any Product Barcode or QR")
+
+    // Test "Try Live Scanner" action on step 1
+    composeTestRule.onNodeWithTag("tutorial_try_action_button")
+      .performScrollTo()
+      .performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(com.example.ui.navigation.Routes.SCAN, launchedRoute)
+
+    // Advance with Next button and test Previous
+    composeTestRule.onNodeWithTag("tutorial_next_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("tutorial_step_counter").assertTextContains("Step 2 of 5")
+
+    composeTestRule.onNodeWithTag("tutorial_prev_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("tutorial_step_counter").assertTextContains("Step 1 of 5")
+
+    // Jump straight to step 5 via pill and complete tutorial
+    composeTestRule.onNodeWithTag("tutorial_step_pill_4").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("tutorial_step_counter").assertTextContains("Step 5 of 5")
+    composeTestRule.onNodeWithTag("tutorial_step_title")
+      .assertTextContains("Cash Out via Binance USDT (BEP-20)")
+
+    composeTestRule.onNodeWithTag("tutorial_next_button").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(completed)
+
+    composeTestRule.onNodeWithTag("tutorial_back_button").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(backClicked)
+  }
+
+  @Test
+  fun homeScreenShowsNewUserTutorialBannerUntilCompleted() {
+    var startClicked = false
+    var dismissClicked = false
+    val state = MainUiState(
+      preferences = com.example.data.model.AppPreferences(tutorialCompleted = false),
+    )
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        com.example.ui.screens.HomeScreen(
+          uiState = state,
+          onOpenScan = {},
+          onRescan = {},
+          onOpenDiscover = {},
+          onOpenEarnings = {},
+          onWatchRewardedAd = {},
+          onOpenRewards = {},
+          onOpenReceiptSubmit = {},
+          onOpenProduct = {},
+          onOpenNotifications = {},
+          onOpenScanHistory = {},
+          onOpenAdmin = {},
+          onSignInRequested = {},
+          onOpenTutorial = { startClicked = true },
+          onDismissTutorial = { dismissClicked = true },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_tutorial_banner").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_start_tutorial_button").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(startClicked)
+
+    composeTestRule.onNodeWithTag("home_dismiss_tutorial_button").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(dismissClicked)
   }
 }

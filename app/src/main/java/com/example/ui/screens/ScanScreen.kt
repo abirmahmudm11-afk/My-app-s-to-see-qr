@@ -42,6 +42,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -959,36 +960,38 @@ fun ScanScreen(
       scannerViewModel.resetScanner()
     }
     Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .pointerInput(Unit) {
-          awaitPointerEventScope {
-            while (true) {
-              val ev = awaitPointerEvent()
-              onShowMessage("BOX_EV:${ev.type}:${ev.changes.firstOrNull()?.position}:${ev.changes.firstOrNull()?.isConsumed}")
-            }
-          }
-        },
-      contentAlignment = Alignment.Center,
+      modifier = Modifier.fillMaxSize(),
+      contentAlignment = Alignment.BottomCenter,
     ) {
-      Surface(
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(Color.Black.copy(alpha = 0.54f))
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+          ) {
+            scannerViewModel.resetScanner()
+          },
+      )
+      Box(
         modifier = Modifier
           .fillMaxWidth()
           .widthIn(max = 640.dp)
-          .pointerInput(Unit) {
-            awaitPointerEventScope {
-              while (true) {
-                val ev = awaitPointerEvent()
-                onShowMessage("SURF_EV:${ev.type}:${ev.changes.firstOrNull()?.position}:${ev.changes.firstOrNull()?.isConsumed}")
-              }
-            }
-          },
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-        tonalElevation = 6.dp,
+          .background(
+            MaterialTheme.colorScheme.surface,
+            RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+          )
+          .border(
+            1.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+            RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+          )
+          .pointerInput(Unit) { detectTapGestures {} },
       ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+          androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+        ) {
         Column(
           modifier = Modifier
             .fillMaxWidth()
@@ -1349,7 +1352,6 @@ fun ScanScreen(
             ScanRewardAdUnlockButton(
               adLoadState = adLoadState,
               onClick = { onWatchRewardedAdForScan("QR_SCAN", state.promoCode) },
-              onTrace = onShowMessage,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
               AnimatedOutlinedButton(
@@ -1417,6 +1419,7 @@ fun ScanScreen(
           is ScannerUiState.LookingUp,
           -> Unit
         }
+          }
         }
       }
     }
@@ -1849,21 +1852,12 @@ private fun ScanningReticleOverlay(
 private fun ScanRewardAdUnlockButton(
   adLoadState: RewardedAdLoadState,
   onClick: () -> Unit,
-  onTrace: (String) -> Unit = {},
 ) {
   AnimatedButton(
     onClick = onClick,
     enabled = adLoadState !is RewardedAdLoadState.Showing,
     modifier = Modifier
       .fillMaxWidth()
-      .pointerInput(Unit) {
-        awaitPointerEventScope {
-          while (true) {
-            val ev = awaitPointerEvent()
-            onTrace("BTN_EV:${ev.type}:${ev.changes.firstOrNull()?.isConsumed}")
-          }
-        }
-      }
       .testTag("scanner_watch_rewarded_ad_button"),
     shape = RoundedCornerShape(10.dp),
     colors = ButtonDefaults.buttonColors(

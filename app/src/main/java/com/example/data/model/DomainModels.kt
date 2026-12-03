@@ -407,6 +407,7 @@ data class DeletionRequest(
 
 data class AppPreferences(
   val onboardingCompleted: Boolean = false,
+  val tutorialCompleted: Boolean = false,
   val guestMode: Boolean = false,
   val countryCode: String = "US",
   val languageCode: String = "en",

@@ -14,6 +14,7 @@ private val Context.dataStore by preferencesDataStore(name = "scan2money_prefs")
 class AppPreferencesDataStore(private val context: Context) {
   private object Keys {
     val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+    val TUTORIAL_COMPLETED = booleanPreferencesKey("tutorial_completed")
     val GUEST_MODE = booleanPreferencesKey("guest_mode")
     val COUNTRY_CODE = stringPreferencesKey("country_code")
     val LANGUAGE_CODE = stringPreferencesKey("language_code")
@@ -25,6 +26,7 @@ class AppPreferencesDataStore(private val context: Context) {
   val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
     AppPreferences(
       onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+      tutorialCompleted = prefs[Keys.TUTORIAL_COMPLETED] ?: false,
       guestMode = prefs[Keys.GUEST_MODE] ?: false,
       countryCode = prefs[Keys.COUNTRY_CODE] ?: "US",
       languageCode = prefs[Keys.LANGUAGE_CODE] ?: "en",
@@ -36,6 +38,10 @@ class AppPreferencesDataStore(private val context: Context) {
 
   suspend fun setOnboardingCompleted(completed: Boolean) {
     context.dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+  }
+
+  suspend fun setTutorialCompleted(completed: Boolean) {
+    context.dataStore.edit { it[Keys.TUTORIAL_COMPLETED] = completed }
   }
 
   suspend fun setGuestMode(enabled: Boolean) {
