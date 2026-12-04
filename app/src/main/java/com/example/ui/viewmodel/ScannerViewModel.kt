@@ -287,6 +287,9 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
               scanResult = "MATCHED",
               quantity = outcome.apiMetadata.quantity,
               nutriscoreGrade = outcome.apiMetadata.nutriscoreGrade,
+              ecoscoreGrade = outcome.apiMetadata.ecoscoreGrade,
+              packaging = outcome.apiMetadata.packaging,
+              stores = outcome.apiMetadata.stores.take(3).joinToString(", "),
             )
           }
           _uiState.value = ScannerUiState.Matched(

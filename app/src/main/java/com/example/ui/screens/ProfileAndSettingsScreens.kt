@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
@@ -32,8 +37,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -43,14 +51,22 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +74,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +99,7 @@ import com.example.R
 import com.example.data.model.ScanContext
 import com.example.data.model.ScanRecord
 import com.example.domain.MarketConfig
+import com.example.notifications.DailyReminderScheduler
 import com.example.ui.components.AnimatedButton
 import com.example.ui.components.AnimatedIconButton
 import com.example.ui.components.AnimatedOutlinedButton
@@ -94,11 +114,18 @@ import com.example.ui.components.sharedProductBounds
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.TabularDataStyle
 import com.example.ui.viewmodel.MainUiState
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
   uiState: MainUiState,
   onOpenScanHistory: () -> Unit,
+  onOpenQrGenerator: () -> Unit = {},
   onOpenNotifications: () -> Unit,
   onOpenCountryLanguage: () -> Unit,
   onOpenPrivacy: () -> Unit,
@@ -109,9 +136,15 @@ fun ProfileScreen(
   onOpenAdmin: () -> Unit,
   onToggleDarkTheme: (Boolean) -> Unit,
   onToggleReducedMotion: (Boolean) -> Unit,
+  onToggleAutoOpenQrUrls: (Boolean) -> Unit = {},
+  onToggleScanBeep: (Boolean) -> Unit = {},
+  onToggleDailyReminder: (Boolean, Int, Int) -> Unit = { _, _, _ -> },
+  onSendTestReminder: () -> Unit = {},
+  onShowMessage: (String) -> Unit = {},
   onSignIn: () -> Unit,
   onSignOut: () -> Unit,
 ) {
+  val context = LocalContext.current
   val market = MarketConfig.findByCountry(uiState.preferences.countryCode)
   val extended = LocalExtendedColors.current
   val user = uiState.firebaseUser
@@ -119,6 +152,20 @@ fun ProfileScreen(
     ?: user?.email?.substringBefore("@")
     ?: "Guest Shopper"
   val initials = displayName.split(" ").mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString("").ifEmpty { "G" }
+
+  var showReminderTimePicker by remember { mutableStateOf(false) }
+  val reminderHour = uiState.preferences.dailyReminderHour
+  val reminderMinute = uiState.preferences.dailyReminderMinute
+
+  val notificationPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission(),
+  ) { granted ->
+    if (granted) {
+      onToggleDailyReminder(true, reminderHour, reminderMinute)
+    } else {
+      onShowMessage("Notification permission is needed for daily scan reminders.")
+    }
+  }
 
   Box(
     modifier = Modifier
@@ -263,6 +310,18 @@ fun ProfileScreen(
               )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            Box(
+              modifier = Modifier
+                .clickable(onClick = onOpenQrGenerator)
+                .testTag("profile_qr_generator_row"),
+            ) {
+              SettingsRowItem(
+                icon = Icons.Rounded.QrCode2,
+                title = "QR Code Generator",
+                subtitle = "Create and share scannable QR codes from text or URLs",
+              )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
             Box(modifier = Modifier.clickable(onClick = onOpenNotifications)) {
               SettingsRowItem(
                 icon = Icons.Rounded.Notifications,
@@ -350,6 +409,224 @@ fun ProfileScreen(
         }
       }
 
+      // Grouped Settings: Scanner & Daily Reminders
+      item {
+        Surface(
+          shape = RoundedCornerShape(18.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+          modifier = Modifier.testTag("profile_scanner_reminders_card"),
+        ) {
+          Column {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
+                  Icon(
+                    Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(8.dp).size(18.dp),
+                  )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text("Scan Detection Beep", style = MaterialTheme.typography.titleMedium)
+                  Text(
+                    text = "Play a subtle confirmation chime on barcode or QR detection",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              Switch(
+                checked = uiState.preferences.scanBeepEnabled,
+                onCheckedChange = onToggleScanBeep,
+                modifier = Modifier.testTag("profile_scan_beep_switch"),
+              )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
+                  Icon(
+                    Icons.Rounded.OpenInBrowser,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(8.dp).size(18.dp),
+                  )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text("Auto-Open Detected URLs", style = MaterialTheme.typography.titleMedium)
+                  Text(
+                    text = "Automatically open scanned web QR links in your browser",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              Switch(
+                checked = uiState.preferences.autoOpenQrUrls,
+                onCheckedChange = onToggleAutoOpenQrUrls,
+                modifier = Modifier.testTag("profile_auto_open_url_switch"),
+              )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
+                  Icon(
+                    Icons.Rounded.NotificationsActive,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(8.dp).size(18.dp),
+                  )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text("Daily Scan Reminder", style = MaterialTheme.typography.titleMedium)
+                  Text(
+                    text = if (uiState.preferences.dailyReminderEnabled) {
+                      "Scheduled daily at ${DailyReminderScheduler.formatTimeLabel(reminderHour, reminderMinute)}"
+                    } else {
+                      "Get a daily nudge to scan products & keep your streak"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              Switch(
+                checked = uiState.preferences.dailyReminderEnabled,
+                onCheckedChange = { enable ->
+                  if (enable) {
+                    if (
+                      Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                      !DailyReminderScheduler.hasNotificationPermission(context)
+                    ) {
+                      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                      onToggleDailyReminder(true, reminderHour, reminderMinute)
+                    }
+                  } else {
+                    onToggleDailyReminder(false, reminderHour, reminderMinute)
+                  }
+                },
+                modifier = Modifier.testTag("profile_daily_reminder_switch"),
+              )
+            }
+
+            AnimatedVisibility(visible = uiState.preferences.dailyReminderEnabled) {
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                val presets = remember {
+                  listOf(
+                    Triple(9, 0, "9:00 AM"),
+                    Triple(13, 0, "1:00 PM"),
+                    Triple(19, 0, "7:00 PM"),
+                  )
+                }
+                val isPresetMatch = presets.any { it.first == reminderHour && it.second == reminderMinute }
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  presets.forEach { (h, m, label) ->
+                    val selected = reminderHour == h && reminderMinute == m
+                    FilterChip(
+                      selected = selected,
+                      onClick = { onToggleDailyReminder(true, h, m) },
+                      label = { Text(label) },
+                      colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.primary,
+                      ),
+                      modifier = Modifier.testTag("profile_reminder_preset_${h}_${m}"),
+                    )
+                  }
+                  FilterChip(
+                    selected = !isPresetMatch,
+                    onClick = { showReminderTimePicker = true },
+                    leadingIcon = {
+                      Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    },
+                    label = {
+                      Text(
+                        if (!isPresetMatch) {
+                          "Custom (${DailyReminderScheduler.formatTimeLabel(reminderHour, reminderMinute)})"
+                        } else {
+                          "Custom Time"
+                        },
+                      )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                      selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                      selectedLabelColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("profile_reminder_custom_time_chip"),
+                  )
+                }
+
+                AnimatedOutlinedButton(
+                  onClick = onSendTestReminder,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("profile_test_reminder_button"),
+                  shape = RoundedCornerShape(10.dp),
+                ) {
+                  Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(8.dp))
+                  Text("Send Test Reminder Notification")
+                }
+              }
+            }
+          }
+        }
+      }
+
       // Grouped Settings: Legal & Support
       item {
         Surface(
@@ -412,6 +689,42 @@ fun ProfileScreen(
       item { Spacer(Modifier.height(12.dp)) }
     }
   }
+
+  if (showReminderTimePicker) {
+    val timePickerState = rememberTimePickerState(
+      initialHour = reminderHour,
+      initialMinute = reminderMinute,
+      is24Hour = false,
+    )
+    AlertDialog(
+      onDismissRequest = { showReminderTimePicker = false },
+      title = { Text("Choose Daily Reminder Time") },
+      text = {
+        Box(
+          modifier = Modifier.fillMaxWidth(),
+          contentAlignment = Alignment.Center,
+        ) {
+          TimePicker(state = timePickerState)
+        }
+      },
+      confirmButton = {
+        AnimatedButton(
+          onClick = {
+            showReminderTimePicker = false
+            onToggleDailyReminder(true, timePickerState.hour, timePickerState.minute)
+          },
+          modifier = Modifier.testTag("profile_reminder_time_confirm"),
+        ) {
+          Text("Save Time")
+        }
+      },
+      dismissButton = {
+        AnimatedTextButton(onClick = { showReminderTimePicker = false }) {
+          Text("Cancel")
+        }
+      },
+    )
+  }
 }
 
 @Composable
@@ -468,12 +781,58 @@ private fun SettingsRowItem(
   }
 }
 
+private enum class HistoryDateFilter(val label: String, val tagSuffix: String) {
+  ALL("All Time", "all"),
+  TODAY("Today", "today"),
+  LAST_7_DAYS("Last 7 Days", "7d"),
+  LAST_30_DAYS("Last 30 Days", "30d"),
+  CUSTOM_DATE("Pick Date", "custom"),
+}
+
+private fun resolveScanTimestampMs(scan: ScanRecord): Long =
+  scan.scannedAt?.toDate()?.time ?: scan.localTimestampMs
+
+private fun startOfLocalDayMs(referenceMs: Long, daysBack: Int = 0): Long {
+  val cal = Calendar.getInstance()
+  cal.timeInMillis = referenceMs
+  if (daysBack != 0) {
+    cal.add(Calendar.DAY_OF_YEAR, -daysBack)
+  }
+  cal.set(Calendar.HOUR_OF_DAY, 0)
+  cal.set(Calendar.MINUTE, 0)
+  cal.set(Calendar.SECOND, 0)
+  cal.set(Calendar.MILLISECOND, 0)
+  return cal.timeInMillis
+}
+
+private fun isSameUtcDayAsLocalScan(utcDayMillis: Long, scanMillis: Long): Boolean {
+  if (scanMillis <= 0L) return false
+  val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+    timeInMillis = utcDayMillis
+  }
+  val localCal = Calendar.getInstance().apply {
+    timeInMillis = scanMillis
+  }
+  return utcCal.get(Calendar.YEAR) == localCal.get(Calendar.YEAR) &&
+    utcCal.get(Calendar.MONTH) == localCal.get(Calendar.MONTH) &&
+    utcCal.get(Calendar.DAY_OF_MONTH) == localCal.get(Calendar.DAY_OF_MONTH)
+}
+
+private fun formatUtcDayLabel(utcDayMillis: Long): String {
+  val fmt = SimpleDateFormat("MMM d, yyyy", Locale.US).apply {
+    timeZone = TimeZone.getTimeZone("UTC")
+  }
+  return fmt.format(Date(utcDayMillis))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScanHistoryScreen(
   uiState: MainUiState,
   isTopLevelTab: Boolean = false,
   onBack: () -> Unit,
   onOpenDiscover: () -> Unit = {},
+  onOpenQrGenerator: () -> Unit = {},
   onOpenScanItem: (ScanRecord) -> Unit,
   onRescan: (ScanContext) -> Unit,
   onDeleteEntry: (Long) -> Unit,
@@ -482,6 +841,9 @@ fun ScanHistoryScreen(
 ) {
   var query by remember { mutableStateOf("") }
   var selectedFilter by remember { mutableStateOf("All") }
+  var selectedDateFilter by remember { mutableStateOf(HistoryDateFilter.ALL) }
+  var customDateUtcMillis by remember { mutableStateOf<Long?>(null) }
+  var showDatePicker by remember { mutableStateOf(false) }
   var showClearDialog by remember { mutableStateOf(false) }
 
   val reducedMotion = uiState.preferences.reducedMotionEnabled
@@ -509,8 +871,13 @@ fun ScanHistoryScreen(
     label = "historyQrCount",
   )
 
-  val filteredScans = remember(uiState.recentScans, query, selectedFilter) {
+  val filteredScans = remember(uiState.recentScans, query, selectedFilter, selectedDateFilter, customDateUtcMillis) {
     val q = query.trim().lowercase()
+    val nowMs = System.currentTimeMillis()
+    val todayStartMs = startOfLocalDayMs(nowMs, 0)
+    val sevenDaysStartMs = startOfLocalDayMs(nowMs, 6)
+    val thirtyDaysStartMs = startOfLocalDayMs(nowMs, 29)
+
     uiState.recentScans.filter { scan ->
       val matchesFilter = when (selectedFilter) {
         "Matched" -> scan.scanResult == "MATCHED"
@@ -518,14 +885,35 @@ fun ScanHistoryScreen(
         "Unlisted" -> scan.scanResult == "NOT_FOUND"
         else -> true
       }
+      val scanMillis = resolveScanTimestampMs(scan)
+      val matchesDate = when (selectedDateFilter) {
+        HistoryDateFilter.ALL -> true
+        HistoryDateFilter.TODAY -> scanMillis >= todayStartMs
+        HistoryDateFilter.LAST_7_DAYS -> scanMillis >= sevenDaysStartMs
+        HistoryDateFilter.LAST_30_DAYS -> scanMillis >= thirtyDaysStartMs
+        HistoryDateFilter.CUSTOM_DATE -> {
+          val picked = customDateUtcMillis
+          picked == null || isSameUtcDayAsLocalScan(picked, scanMillis)
+        }
+      }
+      val formattedDateText = formatDetailedTimestamp(scan.scannedAt, scan.localTimestampMs).lowercase()
       val matchesQuery = q.isEmpty() ||
         scan.productName.lowercase().contains(q) ||
         scan.brand.lowercase().contains(q) ||
         scan.category.lowercase().contains(q) ||
-        scan.barcodeValue.lowercase().contains(q)
-      matchesFilter && matchesQuery
+        scan.barcodeValue.lowercase().contains(q) ||
+        scan.barcodeFormat.lowercase().contains(q) ||
+        scan.description.lowercase().contains(q) ||
+        scan.sourceProvider.lowercase().contains(q) ||
+        scan.stores.lowercase().contains(q) ||
+        formattedDateText.contains(q)
+      matchesFilter && matchesDate && matchesQuery
     }
   }
+
+  val hasActiveFilters = query.isNotBlank() ||
+    selectedFilter != "All" ||
+    selectedDateFilter != HistoryDateFilter.ALL
 
   BoxWithConstraints(
     modifier = Modifier
@@ -558,13 +946,25 @@ fun ScanHistoryScreen(
             Column {
               Text("Scan History", style = MaterialTheme.typography.displayMedium)
               Text(
-                text = "Room local database & synced records",
+                text = "Search by keyword or filter by date",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
           }
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(
+              color = MaterialTheme.colorScheme.surface,
+              shape = CircleShape,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              AnimatedIconButton(
+                onClick = onOpenQrGenerator,
+                modifier = Modifier.testTag("history_qr_generator_button"),
+              ) {
+                Icon(Icons.Rounded.QrCode2, contentDescription = "QR Code Generator")
+              }
+            }
             Surface(
               color = MaterialTheme.colorScheme.surface,
               shape = CircleShape,
@@ -618,8 +1018,18 @@ fun ScanHistoryScreen(
         OutlinedTextField(
           value = query,
           onValueChange = { query = it },
-          placeholder = { Text("Filter by product, brand, or barcode") },
+          placeholder = { Text("Search keyword, product, barcode, or date (e.g. Dec 4)") },
           leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+          trailingIcon = {
+            if (query.isNotEmpty()) {
+              AnimatedIconButton(
+                onClick = { query = "" },
+                modifier = Modifier.testTag("history_clear_search_button"),
+              ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+              }
+            }
+          },
           singleLine = true,
           shape = RoundedCornerShape(10.dp),
           modifier = Modifier
@@ -636,6 +1046,89 @@ fun ScanHistoryScreen(
           onSelect = { idx -> selectedFilter = filters[idx] },
           modifier = Modifier.fillMaxWidth(),
         )
+      }
+
+      // Date filter chip strip
+      item {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag("history_date_filter_row"),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          HistoryDateFilter.entries.forEach { option ->
+            val isSelected = selectedDateFilter == option
+            val chipLabel = if (option == HistoryDateFilter.CUSTOM_DATE && customDateUtcMillis != null && isSelected) {
+              formatUtcDayLabel(customDateUtcMillis!!)
+            } else {
+              option.label
+            }
+            FilterChip(
+              selected = isSelected,
+              onClick = {
+                if (option == HistoryDateFilter.CUSTOM_DATE) {
+                  showDatePicker = true
+                } else {
+                  selectedDateFilter = option
+                }
+              },
+              leadingIcon = if (option == HistoryDateFilter.CUSTOM_DATE) {
+                {
+                  Icon(
+                    imageVector = Icons.Rounded.CalendarToday,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              } else {
+                null
+              },
+              label = {
+                Text(
+                  text = chipLabel,
+                  style = MaterialTheme.typography.labelMedium,
+                  maxLines = 1,
+                )
+              },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                selectedLabelColor = MaterialTheme.colorScheme.primary,
+                selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
+              ),
+              modifier = Modifier.testTag("history_date_filter_${option.tagSuffix}"),
+            )
+          }
+        }
+      }
+
+      if (hasActiveFilters) {
+        item {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Showing ${filteredScans.size} of ${uiState.recentScans.size} scans",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.testTag("history_filter_result_count"),
+            )
+            AnimatedTextButton(
+              onClick = {
+                query = ""
+                selectedFilter = "All"
+                selectedDateFilter = HistoryDateFilter.ALL
+                customDateUtcMillis = null
+              },
+              modifier = Modifier.testTag("history_reset_filters_button"),
+            ) {
+              Text("Reset Filters")
+            }
+          }
+        }
       }
 
       if (filteredScans.isEmpty()) {
@@ -663,26 +1156,48 @@ fun ScanHistoryScreen(
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                   Text(
-                    text = if (uiState.recentScans.isEmpty()) "No scans logged yet" else "No matching entries",
+                    text = if (uiState.recentScans.isEmpty()) "No scans logged yet" else "No matching scans found",
                     style = MaterialTheme.typography.titleMedium,
                   )
                   Text(
-                    text = "Scanned barcodes and QR codes are saved locally in Room with their timestamp and product metadata.",
+                    text = if (uiState.recentScans.isEmpty()) {
+                      "Scanned barcodes and QR codes are saved locally in Room with their timestamp and product metadata."
+                    } else {
+                      "Try adjusting your search keyword, category tab, or date range."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
               }
-              AnimatedButton(
-                onClick = onOpenScan,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(48.dp),
-                shape = RoundedCornerShape(10.dp),
-              ) {
-                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Open Scanner")
+              if (hasActiveFilters && uiState.recentScans.isNotEmpty()) {
+                AnimatedOutlinedButton(
+                  onClick = {
+                    query = ""
+                    selectedFilter = "All"
+                    selectedDateFilter = HistoryDateFilter.ALL
+                    customDateUtcMillis = null
+                  },
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("history_empty_reset_button"),
+                  shape = RoundedCornerShape(10.dp),
+                ) {
+                  Text("Clear Search & Date Filters")
+                }
+              } else {
+                AnimatedButton(
+                  onClick = onOpenScan,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                  shape = RoundedCornerShape(10.dp),
+                ) {
+                  Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(8.dp))
+                  Text("Open Scanner")
+                }
               }
             }
           }
@@ -722,6 +1237,38 @@ fun ScanHistoryScreen(
           )
         }
       }
+    }
+  }
+
+  if (showDatePicker) {
+    val datePickerState = rememberDatePickerState(
+      initialSelectedDateMillis = customDateUtcMillis ?: System.currentTimeMillis(),
+    )
+    DatePickerDialog(
+      onDismissRequest = { showDatePicker = false },
+      confirmButton = {
+        AnimatedButton(
+          onClick = {
+            datePickerState.selectedDateMillis?.let { millis ->
+              customDateUtcMillis = millis
+              selectedDateFilter = HistoryDateFilter.CUSTOM_DATE
+            }
+            showDatePicker = false
+          },
+          modifier = Modifier.testTag("history_date_picker_confirm"),
+        ) {
+          Text("Apply Date")
+        }
+      },
+      dismissButton = {
+        AnimatedTextButton(
+          onClick = { showDatePicker = false },
+        ) {
+          Text("Cancel")
+        }
+      },
+    ) {
+      DatePicker(state = datePickerState)
     }
   }
 
@@ -864,6 +1411,8 @@ private fun ScanHistoryItemCard(
         scan.category.takeIf { it.isNotBlank() },
         scan.quantity.takeIf { it.isNotBlank() }?.let { "Size: $it" },
         scan.nutriscoreGrade.takeIf { it.isNotBlank() }?.let { "Nutri-Score: $it" },
+        scan.ecoscoreGrade.takeIf { it.isNotBlank() }?.let { "Eco-Score: $it" },
+        scan.stores.takeIf { it.isNotBlank() }?.let { "Stores: $it" },
         scan.sourceProvider.takeIf { it.isNotBlank() && it != "None" },
       )
       if (metaTags.isNotEmpty()) {

@@ -15,6 +15,7 @@ object Routes {
   const val RECEIPT_SUBMIT = "receipt_submit?campaignId={campaignId}"
   const val TRANSACTION_DETAIL = "transaction/{txId}"
   const val SCAN_HISTORY = "scan_history"
+  const val QR_GENERATOR = "qr_generator"
   const val NOTIFICATIONS = "notifications"
   const val COUNTRY_LANGUAGE = "country_language"
   const val PRIVACY_SETTINGS = "privacy_settings"

@@ -485,21 +485,30 @@ fun ProductDetailScreen(
   }
 
   val shareProductAction: () -> Unit = {
-    val lowestOffer = detailState.offers.minByOrNull { it.price }
+    val lowestObserved = detailState.offers
+      .minByOrNull { it.price }
+      ?.let { "${MarketConfig.formatMoney(it.price, it.currencyCode)} at ${it.storeName}" }
+      ?: detailState.comparedOffers
+        .minByOrNull { it.price }
+        ?.let { "${MarketConfig.formatMoney(it.price, it.currencyCode)} at ${it.storeName}" }
     val shareBody = buildString {
-      append(product?.name ?: "Product Barcode $barcode")
+      append(product?.name ?: "Scanned Barcode $barcode")
       product?.brand?.takeIf { it.isNotBlank() }?.let { append(" by $it") }
-      append("\nBarcode: $barcode")
-      lowestOffer?.let {
-        append(
-          "\nBest observed price: ${MarketConfig.formatMoney(it.price, it.currencyCode)} at ${it.storeName}",
-        )
+      product?.category?.takeIf { it.isNotBlank() }?.let { append("\nCategory: $it") }
+      append("\nBarcode / GTIN: $barcode")
+      detailState.apiMetadata.quantity.takeIf { it.isNotBlank() }?.let { append("\nPack size: $it") }
+      detailState.apiMetadata.nutriscoreGrade.takeIf { it.isNotBlank() }?.let { append("\nNutri-Score: $it") }
+      detailState.apiMetadata.ecoscoreGrade.takeIf { it.isNotBlank() }?.let { append("\nEco-Score: $it") }
+      lowestObserved?.let { append("\nBest observed price: $it") }
+      product?.description?.takeIf { it.isNotBlank() }?.let {
+        append("\nDetails: ${it.replace('\n', ' ').take(180)}")
       }
+      append("\nProduct link: https://world.openfoodfacts.org/product/$barcode")
       product?.attributionText?.takeIf { it.isNotBlank() }?.let { append("\nSource: $it") }
     }
     val intent = Intent(Intent.ACTION_SEND).apply {
       type = "text/plain"
-      putExtra(Intent.EXTRA_SUBJECT, product?.name ?: "SCAN2MONEY Product $barcode")
+      putExtra(Intent.EXTRA_SUBJECT, product?.name ?: "Scan2Money Product $barcode")
       putExtra(Intent.EXTRA_TEXT, shareBody)
     }
     runCatching {
@@ -537,7 +546,10 @@ fun ProductDetailScreen(
             }
             Text("Product Details", style = MaterialTheme.typography.titleLarge)
           }
-          AnimatedIconButton(onClick = shareProductAction) {
+          AnimatedIconButton(
+            onClick = shareProductAction,
+            modifier = Modifier.testTag("product_share_icon_button"),
+          ) {
             Icon(Icons.Rounded.Share, contentDescription = "Share product details")
           }
         }
@@ -652,6 +664,17 @@ fun ProductDetailScreen(
                 Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Compare Offers")
+              }
+              AnimatedOutlinedButton(
+                onClick = shareProductAction,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("product_share_button"),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Share Barcode Info")
               }
               AnimatedOutlinedButton(
                 onClick = {
@@ -847,7 +870,9 @@ fun ProductDetailScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                   AnimatedOutlinedButton(
                     onClick = shareProductAction,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                      .weight(1f)
+                      .testTag("product_share_button"),
                     shape = RoundedCornerShape(10.dp),
                   ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))

@@ -61,6 +61,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -79,12 +81,15 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -180,12 +185,17 @@ fun ScanScreen(
   earningsBalanceMicros: Long = 0L,
   adLoadState: RewardedAdLoadState = RewardedAdLoadState.Idle,
   autoRewardedAdOnScan: Boolean = false,
+  autoOpenQrUrls: Boolean = false,
+  scanBeepEnabled: Boolean = true,
   isSignedIn: Boolean = false,
   onToggleAutoRewardedAd: (Boolean) -> Unit = {},
+  onToggleAutoOpenQrUrls: (Boolean) -> Unit = {},
+  onToggleScanBeep: (Boolean) -> Unit = {},
   onClearScanContext: () -> Unit,
   onOpenProductDetail: (String) -> Unit,
   onOpenHistory: () -> Unit,
   onOpenEarnings: () -> Unit = {},
+  onOpenQrGenerator: () -> Unit = {},
   onOpenRewardsOrPromo: (String?) -> Unit,
   onWatchRewardedAdForScan: (triggerSource: String, scannedCode: String) -> Unit = { _, _ -> },
   onShowMessage: (String) -> Unit,
@@ -195,6 +205,20 @@ fun ScanScreen(
     { text ->
       val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? AndroidClipboardManager
       cm?.setPrimaryClip(ClipData.newPlainText("Scan2Money", text))
+    }
+  }
+  val shareScannedContent: (String, String) -> Unit = remember(context, onShowMessage) {
+    { subject, body ->
+      val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, body)
+      }
+      runCatching {
+        context.startActivity(Intent.createChooser(sendIntent, "Share Scanned Code"))
+      }.onFailure {
+        onShowMessage("No sharing app available on this device.")
+      }
     }
   }
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -218,16 +242,32 @@ fun ScanScreen(
   var manualCode by remember(scanContext?.barcodeValue) { mutableStateOf(scanContext?.barcodeValue ?: "") }
   var manualError by remember { mutableStateOf<String?>(null) }
 
-  val feedbackPlayer = remember { BarcodeFeedbackPlayer() }
+  val feedbackPlayer = remember(context) { BarcodeFeedbackPlayer(context.applicationContext) }
+  var soundFeedbackEnabled by remember(scanBeepEnabled) { mutableStateOf(scanBeepEnabled) }
   val rippleProgress = remember { Animatable(0f) }
   val detectionLaserProgress = remember { Animatable(0f) }
   var detectionLocked by remember { mutableStateOf(false) }
   var isDecodingPhoto by remember { mutableStateOf(false) }
 
+  val toggleFlashlight: () -> Unit = {
+    if (!hasCameraPermission) {
+      onShowMessage("Enable camera access to use the flashlight.")
+    } else if (!hasFlashUnit) {
+      onShowMessage("Flashlight hardware unavailable on this device.")
+    } else {
+      val next = !torchEnabled
+      torchEnabled = next
+      runCatching { boundCamera?.cameraControl?.enableTorch(next) }
+    }
+  }
+
   LaunchedEffect(detectionPulseSeq) {
     if (detectionPulseSeq > 0L) {
       detectionLocked = true
-      feedbackPlayer.playSuccessBeep()
+      feedbackPlayer.playSuccessFeedback(
+        soundEnabled = soundFeedbackEnabled,
+        hapticsEnabled = true,
+      )
       runCatching { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
       if (!reducedMotion) {
         rippleProgress.snapTo(0.01f)
@@ -249,6 +289,29 @@ fun ScanScreen(
         delay(200L)
       }
       detectionLocked = false
+    }
+  }
+
+  // Automatically open detected web URLs in the system browser when enabled in Settings
+  var lastAutoOpenedPulseSeq by remember { mutableLongStateOf(0L) }
+  LaunchedEffect(detectionPulseSeq, uiState, autoOpenQrUrls) {
+    val current = uiState
+    if (
+      autoOpenQrUrls &&
+      current is ScannerUiState.QrUrlDetected &&
+      detectionPulseSeq > 0L &&
+      detectionPulseSeq != lastAutoOpenedPulseSeq
+    ) {
+      val parsed = runCatching { Uri.parse(current.url) }.getOrNull()
+      val scheme = parsed?.scheme?.lowercase()
+      if (parsed != null && (scheme == "http" || scheme == "https")) {
+        lastAutoOpenedPulseSeq = detectionPulseSeq
+        runCatching {
+          context.startActivity(Intent(Intent.ACTION_VIEW, parsed))
+        }.onFailure {
+          onShowMessage("No browser available to open URL.")
+        }
+      }
     }
   }
 
@@ -443,14 +506,21 @@ fun ScanScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
           AnimatedIconButton(
             onClick = {
-              if (!hasFlashUnit) {
-                onShowMessage("Flashlight hardware unavailable on this device.")
-              } else {
-                val next = !torchEnabled
-                torchEnabled = next
-                runCatching { boundCamera?.cameraControl?.enableTorch(next) }
-              }
+              val next = !soundFeedbackEnabled
+              soundFeedbackEnabled = next
+              onToggleScanBeep(next)
+              onShowMessage(if (next) "Scan beep notification enabled." else "Scan beep muted (haptics active).")
             },
+            modifier = Modifier.testTag("scanner_sound_toggle_button"),
+          ) {
+            Icon(
+              imageVector = if (soundFeedbackEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+              contentDescription = if (soundFeedbackEnabled) "Mute scan chime" else "Enable scan chime",
+              tint = if (soundFeedbackEnabled) Color.White else ViewfinderMuted,
+            )
+          }
+          AnimatedIconButton(
+            onClick = toggleFlashlight,
             modifier = Modifier.testTag("scanner_torch_button"),
           ) {
             Icon(
@@ -657,51 +727,30 @@ fun ScanScreen(
         }
       }
 
-      // Accessible >=48dp Floating In-Preview Flashlight Toggle
-      if (hasCameraPermission) {
-        val flashBg by animateColorAsState(
-          targetValue = if (torchEnabled) ReticleAmber else ViewfinderSurface.copy(alpha = 0.88f),
-          animationSpec = tween(if (reducedMotion) 0 else 180),
-          label = "flashPillBg",
+      // Viewfinder FloatingActionButton for toggling the device flashlight
+      val fabContainerColor by animateColorAsState(
+        targetValue = if (torchEnabled) ReticleAmber else ViewfinderSurface.copy(alpha = 0.92f),
+        animationSpec = tween(if (reducedMotion) 0 else 180),
+        label = "flashFabBg",
+      )
+      FloatingActionButton(
+        onClick = toggleFlashlight,
+        shape = CircleShape,
+        containerColor = fabContainerColor,
+        contentColor = if (torchEnabled) ReticleAmberText else Color.White,
+        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+        modifier = Modifier
+          .align(Alignment.BottomStart)
+          .padding(14.dp)
+          .testTag("scanner_flashlight_fab"),
+      ) {
+        Icon(
+          imageVector = if (torchEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
+          contentDescription = if (torchEnabled) "Turn flashlight off" else "Turn flashlight on",
         )
-        Surface(
-          modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(12.dp)
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(999.dp))
-            .bounceClickable {
-              if (!hasFlashUnit) {
-                onShowMessage("Flashlight hardware unavailable on this device.")
-              } else {
-                val next = !torchEnabled
-                torchEnabled = next
-                runCatching { boundCamera?.cameraControl?.enableTorch(next) }
-              }
-            }
-            .testTag("camera_preview_flashlight_button"),
-          color = flashBg,
-          shape = RoundedCornerShape(999.dp),
-          border = BorderStroke(1.dp, if (torchEnabled) ReticleAmber else Color.White.copy(alpha = 0.25f)),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Icon(
-              imageVector = if (torchEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
-              contentDescription = if (torchEnabled) "Turn flashlight off" else "Turn flashlight on",
-              tint = if (torchEnabled) ReticleAmberText else Color.White,
-              modifier = Modifier.size(18.dp),
-            )
-            Text(
-              text = if (torchEnabled) "Flash On" else "Flash",
-              style = MaterialTheme.typography.labelMedium,
-              color = if (torchEnabled) ReticleAmberText else Color.White,
-            )
-          }
-        }
+      }
+
+      if (hasCameraPermission) {
 
         // Floating 1x / 2x Zoom Toggle Pill
         if (maxZoomRatio > 1.2f) {
@@ -983,8 +1032,21 @@ fun ScanScreen(
           contentPadding = PaddingValues(vertical = 10.dp),
         ) {
           Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("Scan Photo", color = Color.White)
+          Spacer(Modifier.width(5.dp))
+          Text("Photo", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        AnimatedOutlinedButton(
+          onClick = onOpenQrGenerator,
+          modifier = Modifier
+            .weight(1f)
+            .testTag("scanner_qr_generator_button"),
+          shape = RoundedCornerShape(10.dp),
+          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+          contentPadding = PaddingValues(vertical = 10.dp),
+        ) {
+          Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(5.dp))
+          Text("Create QR", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
     }
@@ -1151,6 +1213,7 @@ fun ScanScreen(
         Column(
           modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(top = 10.dp, bottom = 24.dp)
             .testTag("scanner_result_bottom_sheet"),
@@ -1351,6 +1414,45 @@ fun ScanScreen(
 
               HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
 
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                AnimatedOutlinedButton(
+                  onClick = {
+                    copyToClipboard(state.barcode)
+                    onShowMessage("Copied ${state.barcode} to clipboard.")
+                  },
+                  modifier = Modifier
+                    .weight(1.35f)
+                    .testTag("scanner_copy_to_clipboard_button"),
+                  shape = RoundedCornerShape(10.dp),
+                ) {
+                  Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("Copy to Clipboard", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                AnimatedOutlinedButton(
+                  onClick = {
+                    val shareSummary = buildString {
+                      append(state.product.name)
+                      state.product.brand.takeIf { it.isNotBlank() }?.let { append(" ($it)") }
+                      append("\nBarcode (${state.format.label}): ${state.barcode}")
+                      append("\nhttps://world.openfoodfacts.org/product/${state.barcode}")
+                    }
+                    shareScannedContent(state.product.name, shareSummary)
+                  },
+                  modifier = Modifier
+                    .weight(0.85f)
+                    .testTag("scanner_share_result_button"),
+                  shape = RoundedCornerShape(10.dp),
+                ) {
+                  Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("Share", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+              }
+
               ScanRewardAdUnlockButton(
                 adLoadState = adLoadState,
                 onClick = { onWatchRewardedAdForScan("BARCODE_SCAN", state.barcode) },
@@ -1429,6 +1531,38 @@ fun ScanScreen(
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              AnimatedOutlinedButton(
+                onClick = {
+                  copyToClipboard(state.barcode)
+                  onShowMessage("Copied ${state.barcode} to clipboard.")
+                },
+                modifier = Modifier
+                  .weight(1.35f)
+                  .testTag("scanner_copy_to_clipboard_button"),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy to Clipboard", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+              AnimatedOutlinedButton(
+                onClick = {
+                  shareScannedContent("Scanned ${state.format.label}", state.barcode)
+                },
+                modifier = Modifier
+                  .weight(0.85f)
+                  .testTag("scanner_share_result_button"),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Share", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+            }
             ScanRewardAdUnlockButton(
               adLoadState = adLoadState,
               onClick = { onWatchRewardedAdForScan("BARCODE_SCAN", state.barcode) },
@@ -1590,6 +1724,76 @@ fun ScanScreen(
                 }
               }
             }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              AnimatedOutlinedButton(
+                onClick = {
+                  copyToClipboard(state.url)
+                  onShowMessage("Copied URL to clipboard.")
+                },
+                modifier = Modifier
+                  .weight(1.35f)
+                  .testTag("scanner_copy_to_clipboard_button"),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy to Clipboard", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+              AnimatedOutlinedButton(
+                onClick = {
+                  val text = buildString {
+                    state.linkedProduct?.let { append("${it.name}\n") }
+                    append(state.url)
+                  }
+                  shareScannedContent("Scanned QR Link", text)
+                },
+                modifier = Modifier
+                  .weight(0.85f)
+                  .testTag("scanner_share_result_button"),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Share", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+            }
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { onToggleAutoOpenQrUrls(!autoOpenQrUrls) }
+                .testTag("scanner_auto_open_url_toggle"),
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "Auto-Open Web Links in Browser",
+                    style = MaterialTheme.typography.labelLarge,
+                  )
+                  Text(
+                    text = if (autoOpenQrUrls) "Enabled · Opens QR URLs automatically" else "Tap to automatically launch scanned URLs",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                Text(
+                  text = if (autoOpenQrUrls) "ON" else "OFF",
+                  style = TabularDataStyle.copy(fontWeight = FontWeight.Bold),
+                  color = if (autoOpenQrUrls) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
             ScanRewardAdUnlockButton(
               adLoadState = adLoadState,
               onClick = { onWatchRewardedAdForScan("QR_SCAN", state.url) },
@@ -1690,6 +1894,38 @@ fun ScanScreen(
                 }
               }
             }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              AnimatedOutlinedButton(
+                onClick = {
+                  copyToClipboard(state.promoCode)
+                  onShowMessage("Copied promo code ${state.promoCode} to clipboard.")
+                },
+                modifier = Modifier
+                  .weight(1.35f)
+                  .testTag("scanner_copy_to_clipboard_button"),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy to Clipboard", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+              AnimatedOutlinedButton(
+                onClick = {
+                  shareScannedContent("Promo Code ${state.promoCode}", state.rawValue)
+                },
+                modifier = Modifier
+                  .weight(0.85f)
+                  .testTag("scanner_share_result_button"),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Share", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+            }
             ScanRewardAdUnlockButton(
               adLoadState = adLoadState,
               onClick = { onWatchRewardedAdForScan("QR_SCAN", state.promoCode) },
@@ -1752,31 +1988,53 @@ fun ScanScreen(
                 }
               }
             }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              AnimatedOutlinedButton(
+                onClick = {
+                  val toCopy = state.password.ifBlank { state.ssid }
+                  copyToClipboard(toCopy)
+                  onShowMessage(if (state.password.isNotBlank()) "Wi-Fi password copied to clipboard." else "Wi-Fi SSID copied to clipboard.")
+                },
+                modifier = Modifier
+                  .weight(1.35f)
+                  .testTag("scanner_copy_to_clipboard_button"),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy to Clipboard", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+              AnimatedOutlinedButton(
+                onClick = {
+                  val wifiText = buildString {
+                    append("Wi-Fi SSID: ${state.ssid}\nSecurity: ${state.security}")
+                    if (state.password.isNotBlank()) append("\nPassword: ${state.password}")
+                  }
+                  shareScannedContent("Wi-Fi Network ${state.ssid}", wifiText)
+                },
+                modifier = Modifier
+                  .weight(0.85f)
+                  .testTag("scanner_share_result_button"),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Share", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+            }
             ScanRewardAdUnlockButton(
               adLoadState = adLoadState,
               onClick = { onWatchRewardedAdForScan("QR_SCAN", state.ssid) },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              AnimatedOutlinedButton(
-                onClick = { scannerViewModel.resetScanner() },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
-              ) {
-                Text("Dismiss")
-              }
-              AnimatedButton(
-                onClick = {
-                  val toCopy = state.password.ifBlank { state.ssid }
-                  copyToClipboard(toCopy)
-                  onShowMessage(if (state.password.isNotBlank()) "Wi-Fi password copied." else "Wi-Fi SSID copied.")
-                },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
-              ) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(if (state.password.isNotBlank()) "Copy Password" else "Copy SSID")
-              }
+            AnimatedButton(
+              onClick = { scannerViewModel.resetScanner() },
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(10.dp),
+            ) {
+              Text("Dismiss")
             }
           }
 
@@ -1812,34 +2070,52 @@ fun ScanScreen(
                 Text(state.address, style = TabularDataStyle)
               }
             }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              AnimatedOutlinedButton(
+                onClick = {
+                  copyToClipboard(state.address)
+                  onShowMessage("BEP-20 address copied to clipboard.")
+                },
+                modifier = Modifier
+                  .weight(1.35f)
+                  .testTag("scanner_copy_to_clipboard_button"),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy to Clipboard", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+              AnimatedOutlinedButton(
+                onClick = {
+                  shareScannedContent("${state.network} Address", state.address)
+                },
+                modifier = Modifier
+                  .weight(0.85f)
+                  .testTag("scanner_share_result_button"),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Share", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+            }
             ScanRewardAdUnlockButton(
               adLoadState = adLoadState,
               onClick = { onWatchRewardedAdForScan("QR_SCAN", state.address) },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              AnimatedOutlinedButton(
-                onClick = {
-                  copyToClipboard(state.address)
-                  onShowMessage("BEP-20 address copied.")
-                },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
-              ) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Copy Address")
-              }
-              AnimatedButton(
-                onClick = {
-                  copyToClipboard(state.address)
-                  scannerViewModel.resetScanner()
-                  onOpenEarnings()
-                },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
-              ) {
-                Text("Open Cashout")
-              }
+            AnimatedButton(
+              onClick = {
+                copyToClipboard(state.address)
+                scannerViewModel.resetScanner()
+                onOpenEarnings()
+              },
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(10.dp),
+            ) {
+              Text("Open Cashout")
             }
           }
 

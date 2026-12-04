@@ -233,6 +233,9 @@ class DomainLogicUnitTest {
       scannedAtMs = 1700000000000L,
       quantity = "400 g",
       nutriscoreGrade = "E",
+      ecoscoreGrade = "C",
+      packaging = "Glass jar",
+      stores = "Walmart, Target",
     )
     val record = entity.toScanRecord()
     assertEquals(42L, record.localHistoryId)
@@ -243,6 +246,9 @@ class DomainLogicUnitTest {
     assertEquals("400g jar", record.description)
     assertEquals("400 g", record.quantity)
     assertEquals("E", record.nutriscoreGrade)
+    assertEquals("C", record.ecoscoreGrade)
+    assertEquals("Glass jar", record.packaging)
+    assertEquals("Walmart, Target", record.stores)
     assertEquals(1700000000000L, record.localTimestampMs)
   }
 

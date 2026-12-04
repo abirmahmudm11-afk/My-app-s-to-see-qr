@@ -1,6 +1,8 @@
 package com.example
 
+import android.app.Application
 import android.content.Context
+import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
@@ -40,12 +42,24 @@ import com.example.ui.screens.ScanScreen
 import com.example.ui.theme.Scan2MoneyTheme
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.ScannerViewModel
+import androidx.room.Room
+import com.example.data.local.CachedProductEntity
+import com.example.data.local.LocalCacheDatabase
+import com.example.data.model.ScanRecord
+import com.example.data.repository.ScanHistoryRepository
+import com.example.ui.screens.ProductDetailScreen
+import com.example.ui.screens.ScanHistoryScreen
+import com.example.ui.viewmodel.ProductDetailViewModel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -924,5 +938,534 @@ class AppUiRobolectricTest {
     composeTestRule.onNodeWithTag("scanner_qr_linked_product_card").assertIsDisplayed()
     assertEquals("QR_SCAN", autoAdSource)
     assertEquals("https://world.openfoodfacts.org/product/3017620422003", autoAdCode)
+  }
+
+  @Test
+  fun scanHistoryRepositoryPersistsRichDetailsInRoomAndDisplaysMetadataChips() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val db = Room.inMemoryDatabaseBuilder(context, LocalCacheDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    try {
+      val repo = ScanHistoryRepository(db.scanHistoryDao())
+      val savedList: List<ScanRecord>
+      val searchedList: List<ScanRecord>
+      val latestByBarcode: ScanRecord?
+      val totalCount: Int
+
+      runBlocking {
+        repo.saveScan(
+          userId = "guest_1",
+          barcodeValue = "3017620422003",
+          barcodeFormat = "EAN_13",
+          productName = "Nutella Hazelnut Spread",
+          brand = "Ferrero",
+          category = "Spreads",
+          description = "Hazelnut cocoa spread",
+          imageUrl = "",
+          dataProvider = "Open Food Facts",
+          verificationStatus = "VERIFIED",
+          scanResult = "MATCHED",
+          scannedAtMs = 1_700_000_000_000L,
+          quantity = "400 g",
+          nutriscoreGrade = "E",
+          ecoscoreGrade = "C",
+          packaging = "Glass jar",
+          stores = "Walmart, Target",
+        )
+        savedList = repo.observeHistory().first()
+        searchedList = repo.searchHistory("Spreads").first()
+        latestByBarcode = repo.findLatestByBarcode("3017620422003")
+        totalCount = repo.observeScanCount().first()
+      }
+
+      assertEquals(1, totalCount)
+      assertEquals(1, savedList.size)
+      assertEquals(1, searchedList.size)
+      assertNotNull(latestByBarcode)
+      assertEquals("C", latestByBarcode?.ecoscoreGrade)
+      assertEquals("Glass jar", latestByBarcode?.packaging)
+      assertEquals("Walmart, Target", latestByBarcode?.stores)
+
+      composeTestRule.setContent {
+        Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+          ScanHistoryScreen(
+            uiState = MainUiState(
+              recentScans = savedList,
+              localScanHistory = savedList,
+            ),
+            onBack = {},
+            onOpenScanItem = {},
+            onRescan = {},
+            onDeleteEntry = {},
+            onClearAll = {},
+            onOpenScan = {},
+          )
+        }
+      }
+
+      composeTestRule.waitForIdle()
+      composeTestRule.onNode(hasScrollToNodeAction())
+        .performScrollToNode(hasTestTag("history_item_3017620422003"))
+      composeTestRule.onNodeWithTag("history_item_3017620422003").assertIsDisplayed()
+      composeTestRule.onNodeWithText("Nutella Hazelnut Spread").assertIsDisplayed()
+      composeTestRule.onNodeWithText("Eco-Score: C").performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithText("Stores: Walmart, Target").performScrollTo().assertIsDisplayed()
+    } finally {
+      db.close()
+    }
+  }
+
+  @Test
+  fun productDetailScreenDispatchesShareIntentAndScanScreenTogglesBeepSound() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    runBlocking {
+      container.localDatabase.cachedProductDao().upsertAll(
+        listOf(
+          CachedProductEntity(
+            barcode = "3017620422003",
+            name = "Nutella Hazelnut Spread",
+            brand = "Ferrero",
+            category = "Spreads",
+            description = "Rich hazelnut chocolate spread",
+            imageUrl = "",
+            manufacturer = "Ferrero",
+            countryOfOrigin = "IT",
+            dataProvider = "Open Food Facts",
+            attributionText = "Open Food Facts (ODbL)",
+            verificationStatus = "VERIFIED",
+            submittedBy = "system",
+            updatedAtMs = System.currentTimeMillis(),
+          ),
+        ),
+      )
+    }
+
+    val scannerViewModel = ScannerViewModel(container)
+    val productDetailViewModel = ProductDetailViewModel(container)
+    val showProductDetail = androidx.compose.runtime.mutableStateOf(false)
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        if (!showProductDetail.value) {
+          ScanScreen(
+            scannerViewModel = scannerViewModel,
+            scanContext = null,
+            reducedMotion = true,
+            onClearScanContext = {},
+            onOpenProductDetail = {},
+            onOpenHistory = {},
+            onOpenRewardsOrPromo = {},
+            onWatchRewardedAdForScan = { _, _ -> },
+            onShowMessage = {},
+          )
+        } else {
+          ProductDetailScreen(
+            barcode = "3017620422003",
+            mainUiState = MainUiState(),
+            productDetailViewModel = productDetailViewModel,
+            onBack = {},
+            onOpenOfferDetail = { _, _ -> },
+            onOpenReceiptSubmit = {},
+            onSignInRequested = {},
+            onShowMessage = {},
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("scanner_sound_toggle_button")
+      .assertIsDisplayed()
+      .performClick()
+    composeTestRule.waitForIdle()
+
+    showProductDetail.value = true
+    composeTestRule.waitForIdle()
+    composeTestRule.waitUntil(timeoutMillis = 12_000L) {
+      composeTestRule.onAllNodesWithText("Nutella", substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithTag("product_share_icon_button")
+      .assertIsDisplayed()
+      .performClick()
+    composeTestRule.waitForIdle()
+
+    val appShadow = Shadows.shadowOf(context as Application)
+    val chooserIntent = appShadow.nextStartedActivity
+    assertNotNull(chooserIntent)
+    assertEquals(Intent.ACTION_CHOOSER, chooserIntent?.action)
+    @Suppress("DEPRECATION")
+    val wrappedSendIntent = chooserIntent?.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+    assertNotNull(wrappedSendIntent)
+    assertEquals(Intent.ACTION_SEND, wrappedSendIntent?.action)
+    assertEquals("text/plain", wrappedSendIntent?.type)
+    val sharedText = wrappedSendIntent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+    assertTrue(sharedText.contains("3017620422003"))
+    assertTrue(sharedText.contains("Nutella"))
+  }
+
+  @Test
+  fun scanScreenFlashlightFabAndCopyToClipboardPersistsRoomScan() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val scannerViewModel = ScannerViewModel(container)
+    val messages = mutableListOf<String>()
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        ScanScreen(
+          scannerViewModel = scannerViewModel,
+          scanContext = null,
+          reducedMotion = true,
+          onClearScanContext = {},
+          onOpenProductDetail = {},
+          onOpenHistory = {},
+          onOpenRewardsOrPromo = {},
+          onWatchRewardedAdForScan = { _, _ -> },
+          onShowMessage = { messages += it },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("scanner_flashlight_fab")
+      .assertIsDisplayed()
+      .performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(messages.any { it.contains("flashlight", ignoreCase = true) })
+
+    composeTestRule.onNodeWithTag("scanner_manual_entry_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("manual_barcode_input").performTextInput("PROMO:SAVE50")
+    composeTestRule.onNodeWithTag("manual_barcode_submit_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("scanner_copy_to_clipboard_button")
+      .performScrollTo()
+      .assertIsDisplayed()
+      .assertTextContains("Copy to Clipboard")
+      .performClick()
+    composeTestRule.waitForIdle()
+
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    val clipText = cm.primaryClip?.getItemAt(0)?.text?.toString()
+    assertEquals("SAVE50", clipText)
+    assertTrue(messages.any { it.contains("SAVE50") && it.contains("clipboard", ignoreCase = true) })
+
+    val storedScans = runBlocking { container.scanHistoryRepository.observeHistory().first() }
+    assertTrue(storedScans.any { it.barcodeValue == "PROMO:SAVE50" && it.productName.contains("SAVE50") })
+  }
+
+  @Test
+  fun scanHistoryScreenFiltersByKeywordAndDateRange() {
+    val nowMs = System.currentTimeMillis()
+    val oldMs = nowMs - 40L * 86_400_000L
+    val scans = listOf(
+      ScanRecord(
+        id = "local_1",
+        localHistoryId = 1L,
+        barcodeValue = "3017620422003",
+        barcodeFormat = "EAN_13",
+        productName = "Nutella Hazelnut Spread",
+        brand = "Ferrero",
+        category = "Spreads",
+        scanResult = "MATCHED",
+        localTimestampMs = nowMs,
+      ),
+      ScanRecord(
+        id = "local_2",
+        localHistoryId = 2L,
+        barcodeValue = "5449000000996",
+        barcodeFormat = "EAN_13",
+        productName = "Classic Sparkling Cola",
+        brand = "Coca-Cola",
+        category = "Beverages",
+        scanResult = "MATCHED",
+        localTimestampMs = oldMs,
+      ),
+    )
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        ScanHistoryScreen(
+          uiState = MainUiState(
+            recentScans = scans,
+            localScanHistory = scans,
+          ),
+          onBack = {},
+          onOpenScanItem = {},
+          onRescan = {},
+          onDeleteEntry = {},
+          onClearAll = {},
+          onOpenScan = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Nutella Hazelnut Spread").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Classic Sparkling Cola").assertIsDisplayed()
+
+    // Filter by Today date chip
+    composeTestRule.onNodeWithTag("history_date_filter_today").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Nutella Hazelnut Spread").assertIsDisplayed()
+    assertTrue(composeTestRule.onAllNodesWithText("Classic Sparkling Cola").fetchSemanticsNodes().isEmpty())
+
+    // Reset back to All Time
+    composeTestRule.onNodeWithTag("history_date_filter_all").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Classic Sparkling Cola").assertIsDisplayed()
+
+    // Search by keyword
+    composeTestRule.onNodeWithTag("history_search_input").performTextInput("Cola")
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Classic Sparkling Cola").assertIsDisplayed()
+    assertTrue(composeTestRule.onAllNodesWithText("Nutella Hazelnut Spread").fetchSemanticsNodes().isEmpty())
+
+    // Clear search restores both items
+    composeTestRule.onNodeWithTag("history_clear_search_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Nutella Hazelnut Spread").assertIsDisplayed()
+  }
+
+  @Test
+  fun qrGeneratorScreenValidatesEncodesCopiesAndSharesQrCode() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val messages = mutableListOf<String>()
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        com.example.ui.screens.QrGeneratorScreen(
+          onBack = {},
+          onShowMessage = { messages += it },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("qr_generator_empty_state").assertIsDisplayed()
+
+    // Blank submission shows inline validation error
+    composeTestRule.onNodeWithTag("qr_generator_generate_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("qr_generator_error")
+      .assertTextContains("Enter text or a URL to generate a QR code.")
+
+    // Enter URL and generate QR code
+    val urlPayload = "https://scan2money.app/offer/42"
+    composeTestRule.onNodeWithTag("qr_generator_input").performTextInput(urlPayload)
+    composeTestRule.onNodeWithTag("qr_generator_generate_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("qr_generator_preview_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("qr_generator_qr_image").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("qr_generator_encoded_text").assertTextContains(urlPayload)
+
+    // Copy text writes to ClipboardManager
+    composeTestRule.onNodeWithTag("qr_generator_copy_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    assertEquals(urlPayload, cm.primaryClip?.getItemAt(0)?.text?.toString())
+
+    // Share QR launches ACTION_CHOOSER wrapping ACTION_SEND
+    composeTestRule.onNodeWithTag("qr_generator_share_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    val chooser = Shadows.shadowOf(context as Application).nextStartedActivity
+    assertNotNull(chooser)
+    assertEquals(Intent.ACTION_CHOOSER, chooser?.action)
+    @Suppress("DEPRECATION")
+    val sendIntent = chooser?.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+    assertNotNull(sendIntent)
+    assertEquals(Intent.ACTION_SEND, sendIntent?.action)
+    assertEquals(urlPayload, sendIntent?.getStringExtra(Intent.EXTRA_TEXT))
+  }
+
+  @Test
+  fun scanResultDialogShareButtonDispatchesScannedContentIntent() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val scannerViewModel = ScannerViewModel(container)
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        ScanScreen(
+          scannerViewModel = scannerViewModel,
+          scanContext = null,
+          reducedMotion = true,
+          onClearScanContext = {},
+          onOpenProductDetail = {},
+          onOpenHistory = {},
+          onOpenRewardsOrPromo = {},
+          onWatchRewardedAdForScan = { _, _ -> },
+          onShowMessage = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("scanner_manual_entry_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("manual_barcode_input").performTextInput("PROMO:SHARE99")
+    composeTestRule.onNodeWithTag("manual_barcode_submit_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("scanner_share_result_button")
+      .performScrollTo()
+      .assertIsDisplayed()
+      .performClick()
+    composeTestRule.waitForIdle()
+
+    val chooser = Shadows.shadowOf(context as Application).nextStartedActivity
+    assertNotNull(chooser)
+    assertEquals(Intent.ACTION_CHOOSER, chooser?.action)
+    @Suppress("DEPRECATION")
+    val sendIntent = chooser?.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+    assertNotNull(sendIntent)
+    assertEquals(Intent.ACTION_SEND, sendIntent?.action)
+    assertEquals("text/plain", sendIntent?.type)
+    assertTrue(sendIntent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty().contains("PROMO:SHARE99"))
+  }
+
+  @Test
+  fun scanScreenAutoOpensDetectedWebUrlWhenSettingEnabled() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val scannerViewModel = ScannerViewModel(container)
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        ScanScreen(
+          scannerViewModel = scannerViewModel,
+          scanContext = null,
+          reducedMotion = true,
+          autoOpenQrUrls = true,
+          scanBeepEnabled = true,
+          onClearScanContext = {},
+          onOpenProductDetail = {},
+          onOpenHistory = {},
+          onOpenRewardsOrPromo = {},
+          onWatchRewardedAdForScan = { _, _ -> },
+          onShowMessage = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("scanner_manual_entry_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("manual_barcode_input")
+      .performTextInput("https://world.openfoodfacts.org/product/3017620422003")
+    composeTestRule.onNodeWithTag("manual_barcode_submit_button").performClick()
+    composeTestRule.waitForIdle()
+
+    val launched = Shadows.shadowOf(context as Application).nextStartedActivity
+    assertNotNull(launched)
+    assertEquals(Intent.ACTION_VIEW, launched?.action)
+    assertEquals(
+      "https://world.openfoodfacts.org/product/3017620422003",
+      launched?.dataString,
+    )
+  }
+
+  @Test
+  fun qrGeneratorScreenDisplaysAndTriggersSaveToGallery() {
+    val messages = mutableListOf<String>()
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        com.example.ui.screens.QrGeneratorScreen(
+          onBack = {},
+          onShowMessage = { messages += it },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("qr_generator_input").performTextInput("https://scan2money.app/save")
+    composeTestRule.onNodeWithTag("qr_generator_generate_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("qr_generator_export_gallery_button")
+      .performScrollTo()
+      .assertIsDisplayed()
+      .performClick()
+    composeTestRule.waitForIdle()
+
+    assertTrue(messages.any { it.contains("Gallery", ignoreCase = true) })
+  }
+
+  @Test
+  fun profileScreenTogglesBeepAutoOpenAndDailyReminderWithSchedulerLogic() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+
+    var beepSet: Boolean? = null
+    var autoOpenSet: Boolean? = null
+    var reminderConfig: Triple<Boolean, Int, Int>? = null
+    var testReminderTriggered = false
+
+    val state = MainUiState(
+      preferences = com.example.data.model.AppPreferences(
+        scanBeepEnabled = true,
+        autoOpenQrUrls = false,
+        dailyReminderEnabled = true,
+        dailyReminderHour = 19,
+        dailyReminderMinute = 0,
+      ),
+    )
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        com.example.ui.screens.ProfileScreen(
+          uiState = state,
+          onOpenScanHistory = {},
+          onOpenNotifications = {},
+          onOpenCountryLanguage = {},
+          onOpenPrivacy = {},
+          onOpenTerms = {},
+          onOpenHelp = {},
+          onOpenAdmin = {},
+          onToggleDarkTheme = {},
+          onToggleReducedMotion = {},
+          onToggleScanBeep = { beepSet = it },
+          onToggleAutoOpenQrUrls = { autoOpenSet = it },
+          onToggleDailyReminder = { en, h, m -> reminderConfig = Triple(en, h, m) },
+          onSendTestReminder = { testReminderTriggered = true },
+          onSignIn = {},
+          onSignOut = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNode(hasScrollToNodeAction())
+      .performScrollToNode(hasTestTag("profile_scanner_reminders_card"))
+
+    composeTestRule.onNodeWithTag("profile_scan_beep_switch").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(false, beepSet)
+
+    composeTestRule.onNodeWithTag("profile_auto_open_url_switch").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(true, autoOpenSet)
+
+    composeTestRule.onNodeWithTag("profile_reminder_preset_9_0").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(Triple(true, 9, 0), reminderConfig)
+
+    composeTestRule.onNodeWithTag("profile_test_reminder_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(testReminderTriggered)
+
+    assertEquals(
+      "7:00 PM",
+      com.example.notifications.DailyReminderScheduler.formatTimeLabel(19, 0),
+    )
+    val now = 1_700_000_000_000L
+    val nextTrigger = com.example.notifications.DailyReminderScheduler.computeNextTriggerMillis(19, 0, now)
+    assertTrue(nextTrigger > now)
+    assertTrue(com.example.notifications.DailyReminderScheduler.sendTestReminderNotification(app))
   }
 }

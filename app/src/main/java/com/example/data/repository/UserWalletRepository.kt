@@ -186,6 +186,9 @@ class UserWalletRepository(
     scanResult: String,
     quantity: String = "",
     nutriscoreGrade: String = "",
+    ecoscoreGrade: String = "",
+    packaging: String = "",
+    stores: String = "",
   ) {
     val uid = auth.currentUser?.uid
     scanHistoryRepository.saveScan(
@@ -203,6 +206,9 @@ class UserWalletRepository(
       scannedAtMs = System.currentTimeMillis(),
       quantity = quantity,
       nutriscoreGrade = nutriscoreGrade,
+      ecoscoreGrade = ecoscoreGrade,
+      packaging = packaging,
+      stores = stores,
     )
 
     if (uid != null) {
@@ -220,6 +226,11 @@ class UserWalletRepository(
             "sourceProvider" to sourceProvider.ifEmpty { "None" }.take(80),
             "verificationStatus" to verificationStatus,
             "scanResult" to scanResult,
+            "quantity" to quantity.take(64),
+            "nutriscoreGrade" to nutriscoreGrade.take(8),
+            "ecoscoreGrade" to ecoscoreGrade.take(8),
+            "packaging" to packaging.take(160),
+            "stores" to stores.take(160),
             "scannedAt" to FieldValue.serverTimestamp(),
           ),
         ).await()

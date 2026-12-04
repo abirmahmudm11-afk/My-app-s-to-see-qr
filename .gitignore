@@ -9,3 +9,14 @@ dist-ssr
 *-debug.log
 *.jks
 my-upload-key*
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+local.properties
+build/
+app/build/
+.gradle/
+.kotlin/
+.build-outputs/

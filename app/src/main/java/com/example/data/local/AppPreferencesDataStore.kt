@@ -3,6 +3,7 @@ package com.example.data.local
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppPreferences
@@ -22,6 +23,11 @@ class AppPreferencesDataStore(private val context: Context) {
     val DARK_THEME = booleanPreferencesKey("dark_theme")
     val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
     val AUTO_REWARDED_AD_ON_SCAN = booleanPreferencesKey("auto_rewarded_ad_on_scan")
+    val AUTO_OPEN_QR_URLS = booleanPreferencesKey("auto_open_qr_urls")
+    val SCAN_BEEP_ENABLED = booleanPreferencesKey("scan_beep_enabled")
+    val DAILY_REMINDER_ENABLED = booleanPreferencesKey("daily_reminder_enabled")
+    val DAILY_REMINDER_HOUR = intPreferencesKey("daily_reminder_hour")
+    val DAILY_REMINDER_MINUTE = intPreferencesKey("daily_reminder_minute")
   }
 
   val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
@@ -35,6 +41,11 @@ class AppPreferencesDataStore(private val context: Context) {
       darkThemeEnabled = prefs[Keys.DARK_THEME] ?: false,
       reducedMotionEnabled = prefs[Keys.REDUCED_MOTION] ?: false,
       autoRewardedAdOnScan = prefs[Keys.AUTO_REWARDED_AD_ON_SCAN] ?: false,
+      autoOpenQrUrls = prefs[Keys.AUTO_OPEN_QR_URLS] ?: false,
+      scanBeepEnabled = prefs[Keys.SCAN_BEEP_ENABLED] ?: true,
+      dailyReminderEnabled = prefs[Keys.DAILY_REMINDER_ENABLED] ?: false,
+      dailyReminderHour = (prefs[Keys.DAILY_REMINDER_HOUR] ?: 19).coerceIn(0, 23),
+      dailyReminderMinute = (prefs[Keys.DAILY_REMINDER_MINUTE] ?: 0).coerceIn(0, 59),
     )
   }
 
@@ -71,5 +82,21 @@ class AppPreferencesDataStore(private val context: Context) {
 
   suspend fun setAutoRewardedAdOnScan(enabled: Boolean) {
     context.dataStore.edit { it[Keys.AUTO_REWARDED_AD_ON_SCAN] = enabled }
+  }
+
+  suspend fun setAutoOpenQrUrls(enabled: Boolean) {
+    context.dataStore.edit { it[Keys.AUTO_OPEN_QR_URLS] = enabled }
+  }
+
+  suspend fun setScanBeepEnabled(enabled: Boolean) {
+    context.dataStore.edit { it[Keys.SCAN_BEEP_ENABLED] = enabled }
+  }
+
+  suspend fun setDailyReminder(enabled: Boolean, hour: Int, minute: Int) {
+    context.dataStore.edit {
+      it[Keys.DAILY_REMINDER_ENABLED] = enabled
+      it[Keys.DAILY_REMINDER_HOUR] = hour.coerceIn(0, 23)
+      it[Keys.DAILY_REMINDER_MINUTE] = minute.coerceIn(0, 59)
+    }
   }
 }

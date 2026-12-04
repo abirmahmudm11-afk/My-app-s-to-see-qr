@@ -89,6 +89,9 @@ data class ScanHistoryEntity(
   val scannedAtMs: Long,
   val quantity: String = "",
   val nutriscoreGrade: String = "",
+  val ecoscoreGrade: String = "",
+  val packaging: String = "",
+  val stores: String = "",
 ) {
   fun toScanRecord(): ScanRecord = ScanRecord(
     id = "local_$id",
@@ -103,6 +106,9 @@ data class ScanHistoryEntity(
     imageUrl = imageUrl,
     quantity = quantity,
     nutriscoreGrade = nutriscoreGrade,
+    ecoscoreGrade = ecoscoreGrade,
+    packaging = packaging,
+    stores = stores,
     sourceProvider = dataProvider,
     verificationStatus = verificationStatus,
     scanResult = scanResult,
@@ -155,6 +161,9 @@ interface ScanHistoryDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(entry: ScanHistoryEntity): Long
 
+  @Query("SELECT COUNT(*) FROM scan_history")
+  fun observeCount(): Flow<Int>
+
   @Query("DELETE FROM scan_history WHERE id = :id")
   suspend fun deleteById(id: Long)
 
@@ -164,7 +173,7 @@ interface ScanHistoryDao {
 
 @Database(
   entities = [CachedProductEntity::class, ScanHistoryEntity::class],
-  version = 3,
+  version = 4,
   exportSchema = false,
 )
 abstract class LocalCacheDatabase : RoomDatabase() {

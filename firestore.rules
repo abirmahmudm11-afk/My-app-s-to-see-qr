@@ -66,6 +66,11 @@ service cloud.firestore {
              data.brand is string && data.brand.size() <= 100 &&
              (!('category' in data) || (data.category is string && data.category.size() <= 80)) &&
              (!('description' in data) || (data.description is string && data.description.size() <= 600)) &&
+             (!('quantity' in data) || (data.quantity is string && data.quantity.size() <= 64)) &&
+             (!('nutriscoreGrade' in data) || (data.nutriscoreGrade is string && data.nutriscoreGrade.size() <= 8)) &&
+             (!('ecoscoreGrade' in data) || (data.ecoscoreGrade is string && data.ecoscoreGrade.size() <= 8)) &&
+             (!('packaging' in data) || (data.packaging is string && data.packaging.size() <= 160)) &&
+             (!('stores' in data) || (data.stores is string && data.stores.size() <= 160)) &&
              data.sourceProvider is string && data.sourceProvider.size() >= 1 && data.sourceProvider.size() <= 80 &&
              data.verificationStatus in ['VERIFIED_MERCHANT', 'LICENSED_PROVIDER', 'OPEN_FOOD_FACTS', 'USER_SUBMITTED_UNVERIFIED', 'UNKNOWN'] &&
              data.scanResult in ['MATCHED', 'NOT_FOUND', 'INVALID'] &&
@@ -306,7 +311,7 @@ service cloud.firestore {
                          isOwner(userId) &&
                          incoming().userId == request.auth.uid &&
                          incoming().keys().hasAll(['userId', 'barcodeValue', 'barcodeFormat', 'productName', 'brand', 'sourceProvider', 'verificationStatus', 'scanResult', 'scannedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'barcodeValue', 'barcodeFormat', 'productName', 'brand', 'category', 'description', 'sourceProvider', 'verificationStatus', 'scanResult', 'scannedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'barcodeValue', 'barcodeFormat', 'productName', 'brand', 'category', 'description', 'quantity', 'nutriscoreGrade', 'ecoscoreGrade', 'packaging', 'stores', 'sourceProvider', 'verificationStatus', 'scanResult', 'scannedAt']) &&
                          isValidScanRecord(incoming());
         allow update: if false;
         allow delete: if isValidId(userId) && isValidId(scanId) && isOwner(userId);

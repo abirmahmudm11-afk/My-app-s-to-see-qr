@@ -38,7 +38,7 @@ class AppContainer(context: Context) {
   )
 
   val preferencesDataStore = AppPreferencesDataStore(appContext)
-  private val localDatabase = LocalCacheDatabase.build(appContext)
+  internal val localDatabase = LocalCacheDatabase.build(appContext)
 
   private val okHttpClient = OkHttpClient.Builder()
     .connectTimeout(6, TimeUnit.SECONDS)

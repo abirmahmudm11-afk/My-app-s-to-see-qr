@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "512923003196",
+    "project_id": "qr-scan-1f52e",
+    "storage_bucket": "qr-scan-1f52e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:512923003196:android:83de43a50af6aae2df1639",
+        "android_client_info": {
+          "package_name": "com.scanqrj"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "512923003196-ighm0q2s9vu49okc3oauls41eg0n22dc.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBjZBLV_SlZ3HH7_O7E-evFJs3Cf4zAIw8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "512923003196-ighm0q2s9vu49okc3oauls41eg0n22dc.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

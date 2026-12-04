@@ -543,6 +543,41 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     }
   }
 
+  fun setAutoOpenQrUrls(enabled: Boolean) {
+    viewModelScope.launch {
+      container.preferencesDataStore.setAutoOpenQrUrls(enabled)
+      feedbackMessageFlow.value = if (enabled) {
+        "Detected QR web links will open in browser automatically."
+      } else {
+        "Auto-open detected QR links disabled."
+      }
+    }
+  }
+
+  fun setScanBeepEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      container.preferencesDataStore.setScanBeepEnabled(enabled)
+    }
+  }
+
+  fun setDailyReminder(
+    context: Context,
+    enabled: Boolean,
+    hour: Int = currentPrefs.dailyReminderHour,
+    minute: Int = currentPrefs.dailyReminderMinute,
+  ) {
+    viewModelScope.launch {
+      container.preferencesDataStore.setDailyReminder(enabled, hour, minute)
+      if (enabled) {
+        com.example.notifications.DailyReminderScheduler.scheduleDailyReminder(context, hour, minute)
+        feedbackMessageFlow.value = "Daily scan reminder set for ${com.example.notifications.DailyReminderScheduler.formatTimeLabel(hour, minute)}."
+      } else {
+        com.example.notifications.DailyReminderScheduler.cancelDailyReminder(context)
+        feedbackMessageFlow.value = "Daily scan reminder turned off."
+      }
+    }
+  }
+
   fun setMarketingConsent(enabled: Boolean) {
     viewModelScope.launch {
       container.preferencesDataStore.setMarketingConsent(enabled)

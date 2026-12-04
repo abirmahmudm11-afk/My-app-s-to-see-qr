@@ -82,6 +82,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.CatalogProduct
@@ -253,7 +254,7 @@ fun SlidingSegmentedPillBar(
 
     Surface(
       modifier = Modifier
-        .offset(x = pillOffset)
+        .offset { IntOffset(pillOffset.roundToPx(), 0) }
         .width(tabWidth)
         .fillMaxHeight(),
       shape = RoundedCornerShape(9.dp),

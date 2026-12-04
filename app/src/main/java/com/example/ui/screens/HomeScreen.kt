@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Paid
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
@@ -118,6 +119,7 @@ fun HomeScreen(
   onOpenProduct: (String) -> Unit,
   onOpenNotifications: () -> Unit,
   onOpenScanHistory: () -> Unit,
+  onOpenQrGenerator: () -> Unit = {},
   onOpenAdmin: () -> Unit,
   onSignInRequested: () -> Unit,
   onOpenTutorial: () -> Unit = {},
@@ -206,6 +208,22 @@ fun HomeScreen(
                     tint = MaterialTheme.colorScheme.primary,
                   )
                 }
+              }
+            }
+            Surface(
+              color = MaterialTheme.colorScheme.surface,
+              shape = CircleShape,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              AnimatedIconButton(
+                onClick = onOpenQrGenerator,
+                modifier = Modifier.testTag("home_qr_generator_button"),
+              ) {
+                Icon(
+                  Icons.Rounded.QrCode2,
+                  contentDescription = "QR Code Generator",
+                  tint = MaterialTheme.colorScheme.onSurface,
+                )
               }
             }
             Surface(

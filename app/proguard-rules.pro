@@ -43,3 +43,7 @@
 -keep class com.google.firebase.** { *; }
 -keep class androidx.credentials.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
+
+# ZXing QR Code Generation
+-keep class com.google.zxing.** { *; }
+-dontwarn com.google.zxing.**

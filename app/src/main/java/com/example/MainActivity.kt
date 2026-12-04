@@ -89,6 +89,7 @@ import androidx.navigation.navArgument
 import com.example.di.AppContainer
 import com.example.domain.BarcodeValidator
 import com.example.domain.SupportedBarcodeFormat
+import com.example.notifications.DailyReminderScheduler
 import com.example.ui.components.AdMobSdkInitializer
 import com.example.ui.components.rememberRewardedAdController
 import com.example.ui.navigation.Routes
@@ -106,6 +107,7 @@ import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.PrivacySettingsScreen
 import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.QrGeneratorScreen
 import com.example.ui.screens.ReceiptSubmissionScreen
 import com.example.ui.screens.RewardsScreen
 import com.example.ui.screens.ScanHistoryScreen
@@ -196,6 +198,21 @@ private fun Scan2MoneyRoot(container: AppContainer) {
   LaunchedEffect(uiState.preferencesLoaded) {
     if (uiState.preferencesLoaded) {
       mainViewModel.attemptAutoSignIn(activityContext)
+    }
+  }
+
+  LaunchedEffect(
+    uiState.preferencesLoaded,
+    uiState.preferences.dailyReminderEnabled,
+    uiState.preferences.dailyReminderHour,
+    uiState.preferences.dailyReminderMinute,
+  ) {
+    if (uiState.preferencesLoaded && uiState.preferences.dailyReminderEnabled) {
+      DailyReminderScheduler.scheduleDailyReminder(
+        context = activityContext,
+        hour = uiState.preferences.dailyReminderHour,
+        minute = uiState.preferences.dailyReminderMinute,
+      )
     }
   }
 
@@ -497,6 +514,7 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                               onOpenProduct = { barcode -> navController.navigate(Routes.productDetail(barcode)) },
                               onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                               onOpenScanHistory = { navigateTopLevel(Routes.SCAN_HISTORY) },
+                              onOpenQrGenerator = { navController.navigate(Routes.QR_GENERATOR) },
                               onOpenAdmin = { navController.navigate(Routes.ADMIN_CONSOLE) },
                               onSignInRequested = { forceAuthModal = true },
                               onOpenTutorial = { navController.navigate(Routes.TUTORIAL) },
@@ -533,12 +551,17 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                             earningsBalanceMicros = uiState.earningsWallet.availableMicros,
                             adLoadState = rewardedAdLoadState,
                             autoRewardedAdOnScan = uiState.preferences.autoRewardedAdOnScan,
+                            autoOpenQrUrls = uiState.preferences.autoOpenQrUrls,
+                            scanBeepEnabled = uiState.preferences.scanBeepEnabled,
                             isSignedIn = uiState.firebaseUser != null,
                             onToggleAutoRewardedAd = { enabled -> mainViewModel.setAutoRewardedAdOnScan(enabled) },
+                            onToggleAutoOpenQrUrls = { enabled -> mainViewModel.setAutoOpenQrUrls(enabled) },
+                            onToggleScanBeep = { enabled -> mainViewModel.setScanBeepEnabled(enabled) },
                             onClearScanContext = { mainViewModel.clearScanContext() },
                             onOpenProductDetail = { barcode -> navController.navigate(Routes.productDetail(barcode)) },
                             onOpenHistory = { navigateTopLevel(Routes.SCAN_HISTORY) },
                             onOpenEarnings = { navigateTopLevel(Routes.EARNINGS) },
+                            onOpenQrGenerator = { navController.navigate(Routes.QR_GENERATOR) },
                             onOpenRewardsOrPromo = { campHint ->
                               if (!campHint.isNullOrBlank()) {
                                 navController.navigate(Routes.receiptSubmit(campHint))
@@ -584,6 +607,7 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                           ProfileScreen(
                             uiState = uiState,
                             onOpenScanHistory = { navigateTopLevel(Routes.SCAN_HISTORY) },
+                            onOpenQrGenerator = { navController.navigate(Routes.QR_GENERATOR) },
                             onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                             onOpenCountryLanguage = { navController.navigate(Routes.COUNTRY_LANGUAGE) },
                             onOpenPrivacy = { navController.navigate(Routes.PRIVACY_SETTINGS) },
@@ -594,6 +618,22 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                             onOpenAdmin = { navController.navigate(Routes.ADMIN_CONSOLE) },
                             onToggleDarkTheme = { mainViewModel.setDarkTheme(it) },
                             onToggleReducedMotion = { mainViewModel.setReducedMotion(it) },
+                            onToggleAutoOpenQrUrls = { mainViewModel.setAutoOpenQrUrls(it) },
+                            onToggleScanBeep = { mainViewModel.setScanBeepEnabled(it) },
+                            onToggleDailyReminder = { enabled, hour, minute ->
+                              mainViewModel.setDailyReminder(activityContext, enabled, hour, minute)
+                            },
+                            onSendTestReminder = {
+                              val posted = DailyReminderScheduler.sendTestReminderNotification(activityContext)
+                              mainViewModel.showFeedback(
+                                if (posted) {
+                                  "Test reminder notification sent."
+                                } else {
+                                  "Enable notification permission to preview alerts."
+                                },
+                              )
+                            },
+                            onShowMessage = { msg -> mainViewModel.showFeedback(msg) },
                             onSignIn = { forceAuthModal = true },
                             onSignOut = { mainViewModel.signOut(activityContext) },
                           )
@@ -679,6 +719,7 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                               isTopLevelTab = true,
                               onBack = { navController.popBackStack() },
                               onOpenDiscover = { navController.navigate(Routes.DISCOVER) },
+                              onOpenQrGenerator = { navController.navigate(Routes.QR_GENERATOR) },
                               onOpenScanItem = { scan ->
                                 when (val qr = BarcodeValidator.classifyQrPayload(scan.barcodeValue, SupportedBarcodeFormat.QR_CODE)) {
                                   is BarcodeValidator.QrPayloadResolution.WebUrl -> {
@@ -717,6 +758,13 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                               onOpenScan = { navigateTopLevel(Routes.SCAN) },
                             )
                           }
+                        }
+
+                        composable(Routes.QR_GENERATOR) {
+                          QrGeneratorScreen(
+                            onBack = { navController.popBackStack() },
+                            onShowMessage = { msg -> mainViewModel.showFeedback(msg) },
+                          )
                         }
 
                         composable(Routes.NOTIFICATIONS) {

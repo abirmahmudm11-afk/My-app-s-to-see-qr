@@ -7,20 +7,51 @@ const ROOT = process.cwd();
 
 const ARTIFACTS = {
   apk: {
-    filename: 'scan2money-debug.apk',
+    filename: 'scan2money-release.apk',
     contentType: 'application/vnd.android.package-archive',
     candidates: [
-      path.join(ROOT, 'src', 'scan2money-debug.apk'),
-      path.join(ROOT, '.build-outputs', 'app-debug.apk'),
-      path.join(ROOT, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk'),
+      {
+        filename: 'scan2money-release.apk',
+        filePath: path.join(ROOT, 'src', 'scan2money-release.apk'),
+      },
+      {
+        filename: 'scan2money-release.apk',
+        filePath: path.join(ROOT, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'),
+      },
+      {
+        filename: 'scan2money-debug.apk',
+        filePath: path.join(ROOT, 'src', 'scan2money-debug.apk'),
+      },
+      {
+        filename: 'scan2money-debug.apk',
+        filePath: path.join(ROOT, '.build-outputs', 'app-debug.apk'),
+      },
+      {
+        filename: 'scan2money-debug.apk',
+        filePath: path.join(ROOT, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk'),
+      },
     ],
   },
   aab: {
-    filename: 'scan2money-debug.aab',
+    filename: 'scan2money-release.aab',
     contentType: 'application/octet-stream',
     candidates: [
-      path.join(ROOT, 'src', 'scan2money-debug.aab'),
-      path.join(ROOT, 'app', 'build', 'outputs', 'bundle', 'debug', 'app-debug.aab'),
+      {
+        filename: 'scan2money-release.aab',
+        filePath: path.join(ROOT, 'src', 'scan2money-release.aab'),
+      },
+      {
+        filename: 'scan2money-release.aab',
+        filePath: path.join(ROOT, 'app', 'build', 'outputs', 'bundle', 'release', 'app-release.aab'),
+      },
+      {
+        filename: 'scan2money-debug.aab',
+        filePath: path.join(ROOT, 'src', 'scan2money-debug.aab'),
+      },
+      {
+        filename: 'scan2money-debug.aab',
+        filePath: path.join(ROOT, 'app', 'build', 'outputs', 'bundle', 'debug', 'app-debug.aab'),
+      },
     ],
   },
 };
@@ -28,11 +59,16 @@ const ARTIFACTS = {
 function resolveArtifact(key) {
   const entry = ARTIFACTS[key];
   if (!entry) return null;
-  for (const filePath of entry.candidates) {
+  for (const candidate of entry.candidates) {
     try {
-      const stat = fs.statSync(filePath);
+      const stat = fs.statSync(candidate.filePath);
       if (stat.isFile() && stat.size > 0) {
-        return { ...entry, filePath, sizeBytes: stat.size };
+        return {
+          filename: candidate.filename,
+          contentType: entry.contentType,
+          filePath: candidate.filePath,
+          sizeBytes: stat.size,
+        };
       }
     } catch {
       // Try next candidate path
@@ -162,18 +198,18 @@ function renderStatusHtml() {
     <div class="grid">
       <a class="btn primary ${apk ? '' : 'disabled'}" href="/download/apk">
         <strong>Download Android APK</strong>
-        <span>scan2money-debug.apk • ${apkMeta}</span>
+        <span>${apk ? apk.filename : 'scan2money-release.apk'} • ${apkMeta}</span>
       </a>
       <a class="btn ${aab ? '' : 'disabled'}" href="/download/aab">
         <strong>Download Play Bundle (AAB)</strong>
-        <span>scan2money-debug.aab • ${aabMeta}</span>
+        <span>${aab ? aab.filename : 'scan2money-release.aab'} • ${aabMeta}</span>
       </a>
     </div>
     <section class="specs">
       <div><span>Package ID</span><code>com.aistudio.scan2money.k7m4px</code></div>
       <div><span>Stack</span><code>Kotlin 2.1 • Compose M3 • CameraX • ML Kit</code></div>
       <div><span>Backend</span><code>Firebase Auth + Firestore</code></div>
-      <div><span>ADB Install</span><code>adb install src/scan2money-debug.apk</code></div>
+      <div><span>ADB Install</span><code>adb install src/${apk ? apk.filename : 'scan2money-release.apk'}</code></div>
     </section>
   </main>
 </body>

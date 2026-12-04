@@ -15,6 +15,11 @@ class ScanHistoryRepository(
   fun searchHistory(query: String): Flow<List<ScanRecord>> =
     scanHistoryDao.search(query.trim()).map { entities -> entities.map { it.toScanRecord() } }
 
+  fun observeScanCount(): Flow<Int> = scanHistoryDao.observeCount()
+
+  suspend fun findLatestByBarcode(barcode: String): ScanRecord? =
+    scanHistoryDao.findLatestByBarcode(barcode.trim())?.toScanRecord()
+
   suspend fun saveScan(
     userId: String,
     barcodeValue: String,
@@ -30,6 +35,9 @@ class ScanHistoryRepository(
     scannedAtMs: Long = System.currentTimeMillis(),
     quantity: String = "",
     nutriscoreGrade: String = "",
+    ecoscoreGrade: String = "",
+    packaging: String = "",
+    stores: String = "",
   ): Long {
     return scanHistoryDao.insert(
       ScanHistoryEntity(
@@ -47,6 +55,9 @@ class ScanHistoryRepository(
         scannedAtMs = scannedAtMs,
         quantity = quantity.take(64),
         nutriscoreGrade = nutriscoreGrade.take(8),
+        ecoscoreGrade = ecoscoreGrade.take(8),
+        packaging = packaging.take(160),
+        stores = stores.take(160),
       ),
     )
   }
