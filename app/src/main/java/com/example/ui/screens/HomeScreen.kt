@@ -26,7 +26,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -42,11 +45,13 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,6 +72,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,6 +92,7 @@ import com.example.ui.components.GuestModeBanner
 import com.example.ui.components.LivePulseDot
 import com.example.ui.components.ProductSummaryCard
 import com.example.ui.components.QuestMissionsSectionCard
+import com.example.ui.components.RewardedAdLoadState
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SlidingSegmentedPillBar
 import com.example.ui.components.VerificationLabel
@@ -115,12 +122,15 @@ fun HomeScreen(
   onSignInRequested: () -> Unit,
   onOpenTutorial: () -> Unit = {},
   onDismissTutorial: () -> Unit = {},
+  adLoadState: RewardedAdLoadState = RewardedAdLoadState.Idle,
+  onSearchCatalog: (String) -> Unit = {},
 ) {
   val unreadCount = remember(uiState.notifications) { uiState.notifications.count { !it.read } }
   val market = remember(uiState.preferences.countryCode) { MarketConfig.findByCountry(uiState.preferences.countryCode) }
   val reducedMotion = uiState.preferences.reducedMotionEnabled
   val extended = LocalExtendedColors.current
   var chartTab by remember { mutableIntStateOf(0) }
+  var quickSearchQuery by remember { mutableStateOf("") }
   val animatedAvailablePoints by animateIntAsState(
     targetValue = uiState.wallet.availablePoints.toInt(),
     animationSpec = tween(durationMillis = if (reducedMotion) 0 else 280, easing = FastOutSlowInEasing),
@@ -469,6 +479,7 @@ fun HomeScreen(
             ) {
               AnimatedOutlinedButton(
                 onClick = onWatchRewardedAd,
+                enabled = adLoadState !is RewardedAdLoadState.Showing,
                 modifier = Modifier
                   .weight(1f)
                   .height(42.dp)
@@ -481,9 +492,31 @@ fun HomeScreen(
                 ),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
               ) {
-                Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                if (adLoadState is RewardedAdLoadState.Loading || adLoadState is RewardedAdLoadState.Showing) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    color = extended.heroBadgeText,
+                    strokeWidth = 2.dp,
+                  )
+                } else {
+                  Icon(
+                    imageVector = if (adLoadState is RewardedAdLoadState.Unavailable) Icons.Rounded.Refresh else Icons.Rounded.PlayCircle,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
                 Spacer(Modifier.width(6.dp))
-                Text("Watch Ad (+10%)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                Text(
+                  text = when (adLoadState) {
+                    is RewardedAdLoadState.Loading -> "Loading Ad…"
+                    is RewardedAdLoadState.Showing -> "Playing Ad…"
+                    is RewardedAdLoadState.Unavailable -> "Retry Ad (+10%)"
+                    else -> "Watch Ad (+10%)"
+                  },
+                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
               AnimatedOutlinedButton(
                 onClick = { onOpenReceiptSubmit(null) },
@@ -550,6 +583,62 @@ fun HomeScreen(
               .weight(1f)
               .testTag("home_bento_history"),
           )
+        }
+      }
+
+      // Live Open Food Facts Quick Search Strip
+      item {
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            OutlinedTextField(
+              value = quickSearchQuery,
+              onValueChange = { quickSearchQuery = it },
+              placeholder = { Text("Search food, brand, or GTIN barcode…") },
+              leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+              singleLine = true,
+              keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+              keyboardActions = KeyboardActions(
+                onSearch = {
+                  val trimmed = quickSearchQuery.trim()
+                  if (trimmed.isNotEmpty()) {
+                    onSearchCatalog(trimmed)
+                  } else {
+                    onOpenDiscover()
+                  }
+                },
+              ),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier
+                .weight(1f)
+                .testTag("home_quick_search_input"),
+            )
+            AnimatedButton(
+              onClick = {
+                val trimmed = quickSearchQuery.trim()
+                if (trimmed.isNotEmpty()) {
+                  onSearchCatalog(trimmed)
+                } else {
+                  onOpenDiscover()
+                }
+              },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier
+                .height(48.dp)
+                .testTag("home_quick_search_button"),
+            ) {
+              Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Search catalog", modifier = Modifier.size(18.dp))
+            }
+          }
         }
       }
 

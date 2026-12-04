@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.CatalogProduct
 import com.example.data.model.VerificationStatus
+import com.example.data.repository.ProductApiMetadata
 import com.example.data.repository.ProductLookupOutcome
 import com.example.di.AppContainer
 import com.example.domain.BarcodeValidationResult
@@ -23,6 +24,7 @@ sealed interface ScannerUiState {
     val format: SupportedBarcodeFormat,
     val product: CatalogProduct,
     val fromOfflineCache: Boolean,
+    val apiMetadata: ProductApiMetadata = ProductApiMetadata(),
   ) : ScannerUiState
 
   data class QrUrlDetected(
@@ -30,12 +32,31 @@ sealed interface ScannerUiState {
     val url: String,
     val embeddedBarcode: String?,
     val format: SupportedBarcodeFormat,
+    val isFetchingLinkedProduct: Boolean = false,
+    val linkedProduct: CatalogProduct? = null,
+    val linkedMetadata: ProductApiMetadata = ProductApiMetadata(),
   ) : ScannerUiState
 
   data class QrPromoDetected(
     val rawValue: String,
     val promoCode: String,
     val campaignHint: String?,
+    val format: SupportedBarcodeFormat,
+  ) : ScannerUiState
+
+  data class QrWifiDetected(
+    val rawValue: String,
+    val ssid: String,
+    val security: String,
+    val password: String,
+    val hidden: Boolean,
+    val format: SupportedBarcodeFormat,
+  ) : ScannerUiState
+
+  data class QrWalletDetected(
+    val rawValue: String,
+    val network: String,
+    val address: String,
     val format: SupportedBarcodeFormat,
   ) : ScannerUiState
 
@@ -70,6 +91,14 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
         lastProcessedBarcode = clean
         lastProcessedAtMs = now
         _detectionPulseSeq.value = _detectionPulseSeq.value + 1L
+        val embedded = qrResolution.embeddedBarcode
+        _uiState.value = ScannerUiState.QrUrlDetected(
+          rawValue = clean,
+          url = qrResolution.url,
+          embeddedBarcode = embedded,
+          format = format,
+          isFetchingLinkedProduct = !embedded.isNullOrBlank(),
+        )
         viewModelScope.launch {
           runCatching {
             container.userWalletRepository.recordScan(
@@ -86,10 +115,82 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
             )
           }
         }
-        _uiState.value = ScannerUiState.QrUrlDetected(
+        if (!embedded.isNullOrBlank()) {
+          viewModelScope.launch {
+            val outcome = runCatching { container.productRepository.lookupByBarcode(embedded) }.getOrNull()
+            val current = _uiState.value
+            if (current is ScannerUiState.QrUrlDetected && current.rawValue == clean) {
+              when (outcome) {
+                is ProductLookupOutcome.Found -> {
+                  _uiState.value = current.copy(
+                    isFetchingLinkedProduct = false,
+                    linkedProduct = outcome.product,
+                    linkedMetadata = outcome.apiMetadata,
+                  )
+                }
+                else -> {
+                  _uiState.value = current.copy(isFetchingLinkedProduct = false)
+                }
+              }
+            }
+          }
+        }
+        return
+      }
+      is BarcodeValidator.QrPayloadResolution.WifiNetwork -> {
+        lastProcessedBarcode = clean
+        lastProcessedAtMs = now
+        _detectionPulseSeq.value = _detectionPulseSeq.value + 1L
+        viewModelScope.launch {
+          runCatching {
+            container.userWalletRepository.recordScan(
+              barcodeValue = clean.take(128),
+              barcodeFormat = format.label,
+              productName = "Wi-Fi: ${qrResolution.ssid}",
+              brand = qrResolution.security,
+              category = "Wi-Fi QR",
+              description = "Network ${qrResolution.ssid} (${qrResolution.security})",
+              imageUrl = "",
+              sourceProvider = "QR Wi-Fi",
+              verificationStatus = VerificationStatus.UNKNOWN.name,
+              scanResult = "MATCHED",
+            )
+          }
+        }
+        _uiState.value = ScannerUiState.QrWifiDetected(
           rawValue = clean,
-          url = qrResolution.url,
-          embeddedBarcode = qrResolution.embeddedBarcode,
+          ssid = qrResolution.ssid,
+          security = qrResolution.security,
+          password = qrResolution.password,
+          hidden = qrResolution.hidden,
+          format = format,
+        )
+        return
+      }
+      is BarcodeValidator.QrPayloadResolution.CryptoAddress -> {
+        lastProcessedBarcode = clean
+        lastProcessedAtMs = now
+        _detectionPulseSeq.value = _detectionPulseSeq.value + 1L
+        viewModelScope.launch {
+          runCatching {
+            container.userWalletRepository.recordScan(
+              barcodeValue = qrResolution.address,
+              barcodeFormat = format.label,
+              productName = "BEP-20 Wallet Address",
+              brand = qrResolution.network,
+              category = "Crypto QR",
+              description = qrResolution.address,
+              imageUrl = "",
+              sourceProvider = "QR Wallet",
+              verificationStatus = VerificationStatus.UNKNOWN.name,
+              scanResult = "MATCHED",
+            )
+          }
+        }
+        _uiState.value = ScannerUiState.QrWalletDetected(
+          rawValue = clean,
+          network = qrResolution.network,
+          address = qrResolution.address,
           format = format,
         )
         return
@@ -125,7 +226,25 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
       BarcodeValidator.QrPayloadResolution.ProductBarcode -> Unit
     }
 
-    when (val validation = BarcodeValidator.validate(clean, format)) {
+    val normalizedInput = if (
+      clean.startsWith("product:", ignoreCase = true) ||
+      clean.startsWith("gtin:", ignoreCase = true) ||
+      clean.startsWith("ean:", ignoreCase = true)
+    ) {
+      clean.substringAfter(":").trim()
+    } else {
+      clean
+    }
+    val effectiveFormat = if (
+      normalizedInput != clean &&
+      format in setOf(SupportedBarcodeFormat.QR_CODE, SupportedBarcodeFormat.AZTEC, SupportedBarcodeFormat.DATA_MATRIX)
+    ) {
+      SupportedBarcodeFormat.MANUAL
+    } else {
+      format
+    }
+
+    when (val validation = BarcodeValidator.validate(normalizedInput, effectiveFormat)) {
       is BarcodeValidationResult.Invalid -> {
         if (!fromCamera) {
           _uiState.value = ScannerUiState.Error(validation.reason)
@@ -175,6 +294,7 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
             format = format,
             product = product,
             fromOfflineCache = outcome.fromOfflineCache,
+            apiMetadata = outcome.apiMetadata,
           )
         }
         is ProductLookupOutcome.NetworkError -> {

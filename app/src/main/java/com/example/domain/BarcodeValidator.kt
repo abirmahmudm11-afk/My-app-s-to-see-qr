@@ -175,6 +175,16 @@ object BarcodeValidator {
   sealed interface QrPayloadResolution {
     data class WebUrl(val url: String, val embeddedBarcode: String? = null) : QrPayloadResolution
     data class PromoCode(val code: String, val campaignHint: String? = null) : QrPayloadResolution
+    data class WifiNetwork(
+      val ssid: String,
+      val security: String,
+      val password: String,
+      val hidden: Boolean = false,
+    ) : QrPayloadResolution
+    data class CryptoAddress(
+      val network: String,
+      val address: String,
+    ) : QrPayloadResolution
     data object ProductBarcode : QrPayloadResolution
   }
 
@@ -184,11 +194,78 @@ object BarcodeValidator {
 
     // Safe HTTP/HTTPS URL handling (blocks javascript:, file:, data:, intent:)
     if (lower.startsWith("https://") || lower.startsWith("http://")) {
-      val embeddedBarcode = Regex("(?:barcode|gtin|ean|product)[=/](\\d{8,14})", RegexOption.IGNORE_CASE)
+      val rawMatchedBarcode = Regex(
+        "(?:barcode|gtin|ean|upc|code|product|01)[=/](\\d{8,14})",
+        RegexOption.IGNORE_CASE,
+      )
         .find(clean)
         ?.groupValues
         ?.getOrNull(1)
+      val embeddedBarcode = rawMatchedBarcode?.let { digits ->
+        if (digits.length == 14 && digits.startsWith("0") && verifyGs1CheckDigit(digits.drop(1))) {
+          digits.drop(1)
+        } else {
+          digits
+        }
+      }
       return QrPayloadResolution.WebUrl(url = clean, embeddedBarcode = embeddedBarcode)
+    }
+
+    // Direct GS1 / product QR schemes (e.g., product:3017620422003, gtin:3017620422003, ean:3017620422003)
+    if (lower.startsWith("product:") || lower.startsWith("gtin:") || lower.startsWith("ean:")) {
+      val digits = clean.substringAfter(":").trim()
+      if (digits.matches(Regex("^\\d{8,14}$"))) {
+        return QrPayloadResolution.ProductBarcode
+      }
+    }
+
+    // Standard Wi-Fi QR payload: WIFI:T:WPA;S:MyNetwork;P:SecretPass;H:false;;
+    if (lower.startsWith("wifi:") && format in setOf(
+        SupportedBarcodeFormat.QR_CODE,
+        SupportedBarcodeFormat.AZTEC,
+        SupportedBarcodeFormat.DATA_MATRIX,
+        SupportedBarcodeFormat.MANUAL,
+      )
+    ) {
+      val body = clean.substringAfter(":")
+      val fields = body.split(";").mapNotNull { part ->
+        val idx = part.indexOf(':')
+        if (idx <= 0) null else part.substring(0, idx).uppercase() to part.substring(idx + 1)
+      }.toMap()
+      val ssid = fields["S"].orEmpty().trim()
+      if (ssid.isNotEmpty()) {
+        val security = fields["T"].orEmpty().ifBlank { "OPEN" }.uppercase()
+        val password = fields["P"].orEmpty()
+        val hidden = fields["H"].equals("true", ignoreCase = true)
+        return QrPayloadResolution.WifiNetwork(
+          ssid = ssid,
+          security = security,
+          password = password,
+          hidden = hidden,
+        )
+      }
+    }
+
+    // EVM / Binance Smart Chain (BEP-20) wallet QR payload
+    if (format in setOf(
+        SupportedBarcodeFormat.QR_CODE,
+        SupportedBarcodeFormat.AZTEC,
+        SupportedBarcodeFormat.DATA_MATRIX,
+        SupportedBarcodeFormat.MANUAL,
+      )
+    ) {
+      val normalizedAddr = clean
+        .removePrefix("binance:")
+        .removePrefix("ethereum:")
+        .substringBefore("?")
+        .substringBefore("@")
+        .trim()
+      if (EarningsEngine.isValidBep20Address(normalizedAddr)) {
+        return QrPayloadResolution.CryptoAddress(
+          network = "BEP-20 (BSC / EVM)",
+          address = normalizedAddr,
+        )
+      }
     }
 
     // Promo / App Deep Link QR payloads

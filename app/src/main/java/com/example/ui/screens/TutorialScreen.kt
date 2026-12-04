@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.ButtonDefaults
@@ -46,8 +47,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -67,6 +70,7 @@ import com.example.ui.components.atmosphericBackdrop
 import com.example.ui.navigation.Routes
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.TabularDataStyle
+import kotlinx.coroutines.delay
 
 private data class TutorialStepContent(
   val badge: String,
@@ -162,13 +166,26 @@ fun TutorialScreen(
           "Track live payout status (Pending, Approved, Paid) inside your Earnings ledger.",
         ),
         proTip = "Double-check that your Binance deposit network is BEP-20 (BSC) before submitting.",
-        actionLabel = null,
-        targetRoute = null,
+        actionLabel = "Open Earnings & Cashout",
+        targetRoute = Routes.EARNINGS,
       ),
     )
   }
 
   var currentIndex by rememberSaveable { mutableIntStateOf(0) }
+  var autoTourPlaying by rememberSaveable { mutableStateOf(false) }
+
+  LaunchedEffect(autoTourPlaying, currentIndex, reducedMotion) {
+    if (autoTourPlaying && !reducedMotion) {
+      delay(5_500L)
+      if (currentIndex < steps.lastIndex) {
+        currentIndex += 1
+      } else {
+        autoTourPlaying = false
+      }
+    }
+  }
+
   val activeStep = steps[currentIndex]
   val progress by animateFloatAsState(
     targetValue = (currentIndex + 1).toFloat() / steps.size.toFloat(),
@@ -224,13 +241,46 @@ fun TutorialScreen(
             }
           }
 
-          AnimatedTextButton(
-            onClick = onComplete,
-            modifier = Modifier
-              .minimumInteractiveComponentSize()
-              .testTag("tutorial_skip_button"),
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            Text("Skip")
+            if (!reducedMotion) {
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (autoTourPlaying) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                  .clip(RoundedCornerShape(999.dp))
+                  .clickable { autoTourPlaying = !autoTourPlaying }
+                  .testTag("tutorial_auto_tour_button"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(
+                    imageVector = if (autoTourPlaying) Icons.Rounded.PauseCircle else Icons.Rounded.PlayCircle,
+                    contentDescription = if (autoTourPlaying) "Pause auto tour" else "Start auto tour",
+                    tint = if (autoTourPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Text(
+                    text = if (autoTourPlaying) "Auto" else "Tour",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (autoTourPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+            AnimatedTextButton(
+              onClick = onComplete,
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("tutorial_skip_button"),
+            ) {
+              Text("Skip")
+            }
           }
         }
 
@@ -257,7 +307,10 @@ fun TutorialScreen(
                 .weight(1f)
                 .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(10.dp))
-                .clickable { currentIndex = idx }
+                .clickable {
+                  autoTourPlaying = false
+                  currentIndex = idx
+                }
                 .testTag("tutorial_step_pill_$idx"),
               shape = RoundedCornerShape(10.dp),
               color = when {
@@ -467,7 +520,10 @@ fun TutorialScreen(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         AnimatedOutlinedButton(
-          onClick = { if (currentIndex > 0) currentIndex -= 1 },
+          onClick = {
+            autoTourPlaying = false
+            if (currentIndex > 0) currentIndex -= 1
+          },
           enabled = currentIndex > 0,
           shape = RoundedCornerShape(12.dp),
           modifier = Modifier
@@ -483,6 +539,7 @@ fun TutorialScreen(
         val isLastStep = currentIndex == steps.lastIndex
         AnimatedButton(
           onClick = {
+            autoTourPlaying = false
             if (isLastStep) {
               onComplete()
             } else {

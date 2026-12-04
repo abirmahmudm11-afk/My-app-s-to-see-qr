@@ -1,27 +1,17 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager as AndroidClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.util.Size
-import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.OptIn
 import androidx.camera.core.Camera
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ExperimentalGetImage
-import androidx.camera.core.FocusMeteringAction
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.Preview
-import androidx.camera.core.resolutionselector.ResolutionSelector
-import androidx.camera.core.resolutionselector.ResolutionStrategy
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -71,6 +61,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -88,6 +79,8 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -105,9 +98,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,18 +119,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -151,6 +143,8 @@ import com.example.ui.components.AnimatedIconButton
 import com.example.ui.components.AnimatedOutlinedButton
 import com.example.ui.components.AnimatedTextButton
 import com.example.ui.components.BarcodeFeedbackPlayer
+import com.example.ui.components.CameraView
+import com.example.ui.components.RewardedAdButton
 import com.example.ui.components.RewardedAdLoadState
 import com.example.ui.components.VerificationLabel
 import com.example.ui.components.bounceClickable
@@ -170,7 +164,6 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -178,7 +171,7 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScanScreen(
   scannerViewModel: ScannerViewModel,
@@ -186,6 +179,9 @@ fun ScanScreen(
   reducedMotion: Boolean,
   earningsBalanceMicros: Long = 0L,
   adLoadState: RewardedAdLoadState = RewardedAdLoadState.Idle,
+  autoRewardedAdOnScan: Boolean = false,
+  isSignedIn: Boolean = false,
+  onToggleAutoRewardedAd: (Boolean) -> Unit = {},
   onClearScanContext: () -> Unit,
   onOpenProductDetail: (String) -> Unit,
   onOpenHistory: () -> Unit,
@@ -195,7 +191,12 @@ fun ScanScreen(
   onShowMessage: (String) -> Unit,
 ) {
   val context = LocalContext.current
-  val clipboardManager = LocalClipboardManager.current
+  val copyToClipboard: (String) -> Unit = remember(context) {
+    { text ->
+      val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? AndroidClipboardManager
+      cm?.setPrimaryClip(ClipData.newPlainText("Scan2Money", text))
+    }
+  }
   val lifecycleOwner = LocalLifecycleOwner.current
   val haptic = LocalHapticFeedback.current
   val uiState by scannerViewModel.uiState.collectAsStateWithLifecycle()
@@ -210,6 +211,8 @@ fun ScanScreen(
   var torchEnabled by remember { mutableStateOf(false) }
   var hasFlashUnit by remember { mutableStateOf(false) }
   var boundCamera by remember { mutableStateOf<Camera?>(null) }
+  var zoomRatio by remember { mutableFloatStateOf(1f) }
+  var maxZoomRatio by remember { mutableFloatStateOf(2f) }
   var showManualDialog by remember { mutableStateOf(false) }
   var showIdleTip by remember { mutableStateOf(false) }
   var manualCode by remember(scanContext?.barcodeValue) { mutableStateOf(scanContext?.barcodeValue ?: "") }
@@ -246,6 +249,35 @@ fun ScanScreen(
         delay(200L)
       }
       detectionLocked = false
+    }
+  }
+
+  // Opt-in automatic rewarded ad display after a successful barcode or QR scan
+  var lastAutoRewardedPulseSeq by remember { mutableLongStateOf(0L) }
+  LaunchedEffect(detectionPulseSeq, uiState, autoRewardedAdOnScan, isSignedIn, adLoadState) {
+    if (
+      autoRewardedAdOnScan &&
+      isSignedIn &&
+      adLoadState is RewardedAdLoadState.Ready &&
+      detectionPulseSeq > 0L &&
+      detectionPulseSeq != lastAutoRewardedPulseSeq
+    ) {
+      val adPayload: Pair<String, String>? = when (val current = uiState) {
+        is ScannerUiState.Matched -> "BARCODE_SCAN" to current.barcode
+        is ScannerUiState.NotFound -> "BARCODE_SCAN" to current.barcode
+        is ScannerUiState.QrUrlDetected -> "QR_SCAN" to current.url
+        is ScannerUiState.QrPromoDetected -> "QR_SCAN" to current.promoCode
+        is ScannerUiState.QrWifiDetected -> "QR_SCAN" to current.ssid
+        is ScannerUiState.QrWalletDetected -> "QR_SCAN" to current.address
+        ScannerUiState.Idle, is ScannerUiState.LookingUp, is ScannerUiState.Error -> null
+      }
+      if (adPayload != null) {
+        lastAutoRewardedPulseSeq = detectionPulseSeq
+        if (!reducedMotion) {
+          delay(350L)
+        }
+        onWatchRewardedAdForScan(adPayload.first, adPayload.second)
+      }
     }
   }
 
@@ -505,7 +537,7 @@ fun ScanScreen(
       contentAlignment = Alignment.Center,
     ) {
       if (hasCameraPermission) {
-        CameraXBarcodeViewfinder(
+        CameraView(
           lifecycleOwner = lifecycleOwner,
           scanner = mlKitScanner,
           analysisExecutor = analysisExecutor,
@@ -513,7 +545,13 @@ fun ScanScreen(
           onCameraBound = { cam ->
             boundCamera = cam
             hasFlashUnit = cam.cameraInfo.hasFlashUnit()
+            val zoomState = cam.cameraInfo.zoomState.value
+            if (zoomState != null) {
+              maxZoomRatio = zoomState.maxZoomRatio.coerceAtLeast(1f)
+              zoomRatio = zoomState.zoomRatio
+            }
           },
+          onZoomRatioChanged = { zoomRatio = it },
           onBarcodeDetected = { raw, format ->
             scannerViewModel.processScannedBarcode(raw, format, fromCamera = true)
           },
@@ -664,6 +702,47 @@ fun ScanScreen(
             )
           }
         }
+
+        // Floating 1x / 2x Zoom Toggle Pill
+        if (maxZoomRatio > 1.2f) {
+          val isZoomed = zoomRatio >= 1.6f
+          val targetZoom = if (isZoomed) 1f else minOf(2f, maxZoomRatio)
+          Surface(
+            modifier = Modifier
+              .align(Alignment.BottomEnd)
+              .padding(12.dp)
+              .minimumInteractiveComponentSize()
+              .clip(RoundedCornerShape(999.dp))
+              .bounceClickable {
+                boundCamera?.let { cam ->
+                  runCatching { cam.cameraControl.setZoomRatio(targetZoom) }
+                  zoomRatio = targetZoom
+                }
+              }
+              .testTag("camera_preview_zoom_button"),
+            color = ViewfinderSurface.copy(alpha = 0.88f),
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.ZoomIn,
+                contentDescription = "Toggle camera zoom",
+                tint = if (isZoomed) ReticleAmber else Color.White,
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = String.format(java.util.Locale.US, "%.1fx", zoomRatio),
+                style = TabularDataStyle.copy(fontWeight = FontWeight.Bold),
+                color = if (isZoomed) ReticleAmber else Color.White,
+              )
+            }
+          }
+        }
       }
 
       androidx.compose.animation.AnimatedVisibility(
@@ -792,9 +871,84 @@ fun ScanScreen(
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 16.dp, vertical = 12.dp),
+        .padding(horizontal = 16.dp, vertical = 10.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        val (adLabel, adDotColor) = when (adLoadState) {
+          is RewardedAdLoadState.Ready -> "Rewarded Ad Ready (+10%)" to LedgerJadeDark
+          is RewardedAdLoadState.Loading -> "Preloading Rewarded Ad…" to ReticleAmber
+          is RewardedAdLoadState.Showing -> "Playing Rewarded Ad…" to SignalIndigoDark
+          is RewardedAdLoadState.Unavailable -> "Ad Standby (Tap in Sheet)" to ViewfinderMuted
+          is RewardedAdLoadState.Idle -> "Initializing Ad SDK…" to ViewfinderMuted
+        }
+        Surface(
+          color = ViewfinderSurface,
+          shape = RoundedCornerShape(999.dp),
+          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+          modifier = Modifier
+            .weight(1f, fill = false)
+            .semantics(mergeDescendants = true) {}
+            .testTag("scanner_ad_status_pill"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Box(
+              modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(adDotColor),
+            )
+            Text(
+              text = adLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = Color.White,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        Surface(
+          color = if (autoRewardedAdOnScan) SignalIndigo.copy(alpha = 0.25f) else ViewfinderSurface,
+          shape = RoundedCornerShape(999.dp),
+          border = BorderStroke(
+            1.dp,
+            if (autoRewardedAdOnScan) SignalIndigoDark else Color.White.copy(alpha = 0.2f),
+          ),
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(999.dp))
+            .bounceClickable { onToggleAutoRewardedAd(!autoRewardedAdOnScan) }
+            .testTag("scanner_auto_ad_toggle"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.PlayCircle,
+              contentDescription = "Toggle automatic rewarded ad after scan",
+              tint = if (autoRewardedAdOnScan) ReticleAmber else ViewfinderMuted,
+              modifier = Modifier.size(14.dp),
+            )
+            Text(
+              text = if (autoRewardedAdOnScan) "Auto-Ad On" else "Auto-Ad Off",
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = if (autoRewardedAdOnScan) Color.White else ViewfinderMuted,
+            )
+          }
+        }
+      }
+
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -948,6 +1102,8 @@ fun ScanScreen(
     is ScannerUiState.NotFound,
     is ScannerUiState.QrUrlDetected,
     is ScannerUiState.QrPromoDetected,
+    is ScannerUiState.QrWifiDetected,
+    is ScannerUiState.QrWalletDetected,
     is ScannerUiState.Error,
     -> uiState
     ScannerUiState.Idle,
@@ -1074,12 +1230,122 @@ fun ScanScreen(
                 }
                 AnimatedIconButton(
                   onClick = {
-                    clipboardManager.setText(AnnotatedString(state.barcode))
+                    copyToClipboard(state.barcode)
                     onShowMessage("Barcode copied: ${state.barcode}")
                   },
                   modifier = Modifier.testTag("scanner_copy_code_button"),
                 ) {
                   Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy barcode")
+                }
+              }
+
+              if (
+                state.apiMetadata.quantity.isNotBlank() ||
+                state.apiMetadata.nutriscoreGrade.isNotBlank() ||
+                state.apiMetadata.ecoscoreGrade.isNotBlank() ||
+                state.product.category.isNotBlank()
+              ) {
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("scanner_off_metadata_row"),
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  if (state.apiMetadata.nutriscoreGrade.isNotBlank()) {
+                    Surface(
+                      color = MaterialTheme.colorScheme.secondaryContainer,
+                      shape = RoundedCornerShape(6.dp),
+                    ) {
+                      Text(
+                        text = "Nutri ${state.apiMetadata.nutriscoreGrade.uppercase()}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                      )
+                    }
+                  }
+                  if (state.apiMetadata.ecoscoreGrade.isNotBlank()) {
+                    Surface(
+                      color = MaterialTheme.colorScheme.tertiaryContainer,
+                      shape = RoundedCornerShape(6.dp),
+                    ) {
+                      Text(
+                        text = "Eco ${state.apiMetadata.ecoscoreGrade.uppercase()}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                      )
+                    }
+                  }
+                  if (state.apiMetadata.quantity.isNotBlank()) {
+                    Surface(
+                      color = MaterialTheme.colorScheme.surfaceVariant,
+                      shape = RoundedCornerShape(6.dp),
+                    ) {
+                      Text(
+                        text = state.apiMetadata.quantity,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                      )
+                    }
+                  } else if (state.product.category.isNotBlank()) {
+                    Surface(
+                      color = MaterialTheme.colorScheme.surfaceVariant,
+                      shape = RoundedCornerShape(6.dp),
+                    ) {
+                      Text(
+                        text = state.product.category,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                      )
+                    }
+                  }
+                }
+              }
+
+              if (state.apiMetadata.stores.isNotEmpty() || state.apiMetadata.packaging.isNotBlank() || state.product.description.isNotBlank()) {
+                Surface(
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                  shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    if (state.apiMetadata.stores.isNotEmpty()) {
+                      Text(
+                        text = "Stores: ${state.apiMetadata.stores.take(3).joinToString(", ")}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    if (state.apiMetadata.packaging.isNotBlank()) {
+                      Text(
+                        text = "Packaging: ${state.apiMetadata.packaging}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    if (state.product.description.isNotBlank()) {
+                      Text(
+                        text = state.product.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
                 }
               }
 
@@ -1149,7 +1415,7 @@ fun ScanScreen(
                 }
                 AnimatedIconButton(
                   onClick = {
-                    clipboardManager.setText(AnnotatedString(state.barcode))
+                    copyToClipboard(state.barcode)
                     onShowMessage("Value copied: ${state.barcode}")
                   },
                   modifier = Modifier.testTag("scanner_copy_code_button"),
@@ -1240,12 +1506,87 @@ fun ScanScreen(
                 )
                 AnimatedIconButton(
                   onClick = {
-                    clipboardManager.setText(AnnotatedString(state.url))
+                    copyToClipboard(state.url)
                     onShowMessage("URL copied to clipboard.")
                   },
                   modifier = Modifier.testTag("scanner_copy_code_button"),
                 ) {
                   Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy QR link")
+                }
+              }
+            }
+            if (!state.embeddedBarcode.isNullOrBlank()) {
+              Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("scanner_qr_linked_product_card"),
+              ) {
+                if (state.isFetchingLinkedProduct) {
+                  Row(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text(
+                      text = "Fetching Open Food Facts details for GTIN ${state.embeddedBarcode}…",
+                      style = MaterialTheme.typography.bodySmall,
+                    )
+                  }
+                } else if (state.linkedProduct != null) {
+                  Row(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .clickable {
+                        val code = state.linkedProduct.barcode
+                        scannerViewModel.resetScanner()
+                        onOpenProductDetail(code)
+                      }
+                      .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    if (state.linkedProduct.imageUrl.isNotBlank()) {
+                      AsyncImage(
+                        model = state.linkedProduct.imageUrl,
+                        contentDescription = state.linkedProduct.name,
+                        modifier = Modifier
+                          .size(48.dp)
+                          .clip(RoundedCornerShape(8.dp))
+                          .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentScale = ContentScale.Crop,
+                      )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                      Text(
+                        text = state.linkedProduct.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      Text(
+                        text = listOfNotNull(
+                          state.linkedProduct.brand.takeIf { it.isNotBlank() },
+                          state.linkedMetadata.quantity.takeIf { it.isNotBlank() },
+                          state.linkedMetadata.nutriscoreGrade.takeIf { it.isNotBlank() }?.let { "Nutri $it" },
+                        ).joinToString(" · ").ifBlank { "Open Food Facts · ${state.linkedProduct.barcode}" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                } else {
+                  Text(
+                    text = "Embedded GTIN detected: ${state.embeddedBarcode} (Tap Inspect GTIN to view or add)",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(12.dp),
+                  )
                 }
               }
             }
@@ -1336,7 +1677,7 @@ fun ScanScreen(
                 )
                 AnimatedIconButton(
                   onClick = {
-                    clipboardManager.setText(AnnotatedString(state.promoCode))
+                    copyToClipboard(state.promoCode)
                     onShowMessage("Promo code copied: ${state.promoCode}")
                   },
                   modifier = Modifier.testTag("scanner_copy_code_button"),
@@ -1372,6 +1713,132 @@ fun ScanScreen(
                 shape = RoundedCornerShape(10.dp),
               ) {
                 Text("Claim Promo")
+              }
+            }
+          }
+
+          is ScannerUiState.QrWifiDetected -> {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Wifi, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Wi-Fi QR Network", style = MaterialTheme.typography.titleLarge)
+              }
+              AnimatedIconButton(
+                onClick = { scannerViewModel.resetScanner() },
+                modifier = Modifier.testTag("scanner_sheet_close_button"),
+              ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close scan result")
+              }
+            }
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceVariant,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Text("SSID: ${state.ssid}", style = MaterialTheme.typography.titleMedium)
+                Text("Security: ${state.security}${if (state.hidden) " (Hidden)" else ""}", style = MaterialTheme.typography.bodySmall)
+                if (state.password.isNotBlank()) {
+                  Text("Password: ${state.password}", style = TabularDataStyle)
+                }
+              }
+            }
+            ScanRewardAdUnlockButton(
+              adLoadState = adLoadState,
+              onClick = { onWatchRewardedAdForScan("QR_SCAN", state.ssid) },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              AnimatedOutlinedButton(
+                onClick = { scannerViewModel.resetScanner() },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Text("Dismiss")
+              }
+              AnimatedButton(
+                onClick = {
+                  val toCopy = state.password.ifBlank { state.ssid }
+                  copyToClipboard(toCopy)
+                  onShowMessage(if (state.password.isNotBlank()) "Wi-Fi password copied." else "Wi-Fi SSID copied.")
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (state.password.isNotBlank()) "Copy Password" else "Copy SSID")
+              }
+            }
+          }
+
+          is ScannerUiState.QrWalletDetected -> {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("BEP-20 Address Detected", style = MaterialTheme.typography.titleLarge)
+              }
+              AnimatedIconButton(
+                onClick = { scannerViewModel.resetScanner() },
+                modifier = Modifier.testTag("scanner_sheet_close_button"),
+              ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close scan result")
+              }
+            }
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceVariant,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Text(state.network, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(state.address, style = TabularDataStyle)
+              }
+            }
+            ScanRewardAdUnlockButton(
+              adLoadState = adLoadState,
+              onClick = { onWatchRewardedAdForScan("QR_SCAN", state.address) },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              AnimatedOutlinedButton(
+                onClick = {
+                  copyToClipboard(state.address)
+                  onShowMessage("BEP-20 address copied.")
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Copy Address")
+              }
+              AnimatedButton(
+                onClick = {
+                  copyToClipboard(state.address)
+                  scannerViewModel.resetScanner()
+                  onOpenEarnings()
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Text("Open Cashout")
               }
             }
           }
@@ -1427,136 +1894,7 @@ fun ScanScreen(
   }
 }
 
-@SuppressLint("ClickableViewAccessibility")
-@OptIn(ExperimentalGetImage::class)
-@Composable
-private fun CameraXBarcodeViewfinder(
-  lifecycleOwner: androidx.lifecycle.LifecycleOwner,
-  scanner: com.google.mlkit.vision.barcode.BarcodeScanner?,
-  analysisExecutor: java.util.concurrent.ExecutorService,
-  paused: Boolean,
-  onCameraBound: (Camera) -> Unit,
-  onBarcodeDetected: (String, SupportedBarcodeFormat) -> Unit,
-) {
-  val context = LocalContext.current
-  val previewView = remember {
-    PreviewView(context).apply {
-      scaleType = PreviewView.ScaleType.FILL_CENTER
-      implementationMode = PreviewView.ImplementationMode.PERFORMANCE
-    }
-  }
-  val pausedState = remember { mutableStateOf(paused) }
-  pausedState.value = paused
-  val latestOnBarcodeDetected by rememberUpdatedState(onBarcodeDetected)
-  val isProcessingFrame = remember { AtomicBoolean(false) }
-
-  DisposableEffect(lifecycleOwner) {
-    val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
-    val mainExecutor = ContextCompat.getMainExecutor(context)
-    var providerRef: ProcessCameraProvider? = null
-    var cameraRef: Camera? = null
-    var isDisposed = false
-    var lastAnalyzedMs = 0L
-
-    previewView.setOnTouchListener { _, event ->
-      if (event.action == MotionEvent.ACTION_UP) {
-        val activeCamera = cameraRef ?: return@setOnTouchListener false
-        val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
-        val action = FocusMeteringAction.Builder(point).build()
-        runCatching { activeCamera.cameraControl.startFocusAndMetering(action) }
-      }
-      true
-    }
-
-    cameraProviderFuture.addListener(
-      {
-        if (isDisposed) return@addListener
-        runCatching {
-          val cameraProvider = cameraProviderFuture.get()
-          if (isDisposed) {
-            runCatching { cameraProvider.unbindAll() }
-            return@addListener
-          }
-          providerRef = cameraProvider
-          val preview = Preview.Builder().build().also {
-            it.surfaceProvider = previewView.surfaceProvider
-          }
-
-          val resolutionSelector = ResolutionSelector.Builder()
-            .setResolutionStrategy(
-              ResolutionStrategy(
-                Size(1280, 720),
-                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
-              ),
-            )
-            .build()
-
-          val imageAnalysis = ImageAnalysis.Builder()
-            .setResolutionSelector(resolutionSelector)
-            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            .build()
-
-          imageAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
-            val nowMs = android.os.SystemClock.elapsedRealtime()
-            if (isDisposed || pausedState.value || (nowMs - lastAnalyzedMs) < 110L || !isProcessingFrame.compareAndSet(false, true)) {
-              imageProxy.close()
-              return@setAnalyzer
-            }
-            val mediaImage = imageProxy.image
-            if (mediaImage != null && scanner != null) {
-              lastAnalyzedMs = nowMs
-              val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-              scanner.process(inputImage)
-                .addOnSuccessListener { barcodes ->
-                  if (isDisposed) return@addOnSuccessListener
-                  val match = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }
-                  if (match != null) {
-                    val value = match.rawValue.orEmpty()
-                    val fmt = SupportedBarcodeFormat.fromMlKitFormat(match.format)
-                    mainExecutor.execute {
-                      if (!isDisposed) {
-                        latestOnBarcodeDetected(value, fmt)
-                      }
-                    }
-                  }
-                }
-                .addOnCompleteListener {
-                  isProcessingFrame.set(false)
-                  imageProxy.close()
-                }
-            } else {
-              isProcessingFrame.set(false)
-              imageProxy.close()
-            }
-          }
-
-          cameraProvider.unbindAll()
-          val camera = cameraProvider.bindToLifecycle(
-            lifecycleOwner,
-            CameraSelector.DEFAULT_BACK_CAMERA,
-            preview,
-            imageAnalysis,
-          )
-          cameraRef = camera
-          onCameraBound(camera)
-        }
-      },
-      mainExecutor,
-    )
-
-    onDispose {
-      isDisposed = true
-      previewView.setOnTouchListener(null)
-      runCatching { cameraRef?.cameraControl?.enableTorch(false) }
-      runCatching { providerRef?.unbindAll() }
-    }
-  }
-
-  AndroidView(
-    factory = { previewView },
-    modifier = Modifier.fillMaxSize(),
-  )
-}
+// CameraView is implemented in com.example.ui.components.CameraView
 
 @Composable
 private fun ScanningReticleOverlay(
@@ -1853,34 +2191,16 @@ private fun ScanRewardAdUnlockButton(
   adLoadState: RewardedAdLoadState,
   onClick: () -> Unit,
 ) {
-  AnimatedButton(
+  RewardedAdButton(
+    adLoadState = adLoadState,
     onClick = onClick,
-    enabled = adLoadState !is RewardedAdLoadState.Showing,
+    readyText = "Claim Scan Bonus · Watch Ad (+10% Share)",
+    loadingText = "Loading Rewarded Ad (+10%)…",
+    showingText = "Playing Rewarded Ad…",
+    unavailableText = "Retry Rewarded Ad (+10% Share)",
     modifier = Modifier
       .fillMaxWidth()
       .testTag("scanner_watch_rewarded_ad_button"),
-    shape = RoundedCornerShape(10.dp),
-    colors = ButtonDefaults.buttonColors(
-      containerColor = MaterialTheme.colorScheme.secondaryContainer,
-      contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    ),
-  ) {
-    if (adLoadState is RewardedAdLoadState.Loading || adLoadState is RewardedAdLoadState.Showing) {
-      CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-    } else {
-      Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-    }
-    Spacer(Modifier.width(6.dp))
-    Text(
-      text = when (adLoadState) {
-        is RewardedAdLoadState.Showing -> "Playing Rewarded Ad…"
-        is RewardedAdLoadState.Loading -> "Loading Rewarded Ad (+10%)…"
-        else -> "Claim Scan Bonus · Watch Ad (+10% Share)"
-      },
-      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
-  }
+  )
 }
 

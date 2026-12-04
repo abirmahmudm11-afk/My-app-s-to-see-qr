@@ -118,6 +118,23 @@ class DomainLogicUnitTest {
     val web = urlWithGtin as BarcodeValidator.QrPayloadResolution.WebUrl
     assertEquals("3017620422003", web.embeddedBarcode)
 
+    val gs1DigitalLink = BarcodeValidator.classifyQrPayload(
+      "https://id.gs1.org/01/03017620422003?10=BATCH42",
+      SupportedBarcodeFormat.QR_CODE,
+    )
+    assertTrue(gs1DigitalLink is BarcodeValidator.QrPayloadResolution.WebUrl)
+    assertEquals("3017620422003", (gs1DigitalLink as BarcodeValidator.QrPayloadResolution.WebUrl).embeddedBarcode)
+
+    val offUrl = BarcodeValidator.classifyQrPayload(
+      "https://world.openfoodfacts.org/product/5449000000996/coca-cola",
+      SupportedBarcodeFormat.QR_CODE,
+    )
+    assertTrue(offUrl is BarcodeValidator.QrPayloadResolution.WebUrl)
+    assertEquals("5449000000996", (offUrl as BarcodeValidator.QrPayloadResolution.WebUrl).embeddedBarcode)
+
+    val productScheme = BarcodeValidator.classifyQrPayload("product:3017620422003", SupportedBarcodeFormat.QR_CODE)
+    assertTrue(productScheme is BarcodeValidator.QrPayloadResolution.ProductBarcode)
+
     val promo = BarcodeValidator.classifyQrPayload("PROMO:bonus100", SupportedBarcodeFormat.QR_CODE)
     assertTrue(promo is BarcodeValidator.QrPayloadResolution.PromoCode)
     assertEquals("BONUS100", (promo as BarcodeValidator.QrPayloadResolution.PromoCode).code)
@@ -131,6 +148,30 @@ class DomainLogicUnitTest {
 
     val numericQr = BarcodeValidator.classifyQrPayload("3017620422003", SupportedBarcodeFormat.QR_CODE)
     assertTrue(numericQr is BarcodeValidator.QrPayloadResolution.ProductBarcode)
+  }
+
+  @Test
+  fun qrPayloadClassifierDecodesWifiAndBep20WalletPayloads() {
+    val wifi = BarcodeValidator.classifyQrPayload(
+      "WIFI:T:WPA;S:CafeGuest;P:espresso99;H:false;;",
+      SupportedBarcodeFormat.QR_CODE,
+    )
+    assertTrue(wifi is BarcodeValidator.QrPayloadResolution.WifiNetwork)
+    val net = wifi as BarcodeValidator.QrPayloadResolution.WifiNetwork
+    assertEquals("CafeGuest", net.ssid)
+    assertEquals("WPA", net.security)
+    assertEquals("espresso99", net.password)
+    assertFalse(net.hidden)
+
+    val wallet = BarcodeValidator.classifyQrPayload(
+      "binance:0x71C7656EC7ab88b098defB751B7401B5f6d8976F?amount=5",
+      SupportedBarcodeFormat.QR_CODE,
+    )
+    assertTrue(wallet is BarcodeValidator.QrPayloadResolution.CryptoAddress)
+    assertEquals(
+      "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      (wallet as BarcodeValidator.QrPayloadResolution.CryptoAddress).address,
+    )
   }
 
   @Test

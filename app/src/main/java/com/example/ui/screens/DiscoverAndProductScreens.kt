@@ -44,7 +44,7 @@ import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.QrCode2
@@ -649,7 +649,7 @@ fun ProductDetailScreen(
                   .testTag("compare_offers_button"),
                 shape = RoundedCornerShape(10.dp),
               ) {
-                Icon(Icons.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Compare Offers")
               }
@@ -839,7 +839,7 @@ fun ProductDetailScreen(
                     .testTag("compare_offers_button"),
                   shape = RoundedCornerShape(10.dp),
                 ) {
-                  Icon(Icons.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
                   Spacer(Modifier.width(8.dp))
                   Text(if (detailState.isComparingOffers) "Comparing Offers..." else "Compare Prices")
                 }

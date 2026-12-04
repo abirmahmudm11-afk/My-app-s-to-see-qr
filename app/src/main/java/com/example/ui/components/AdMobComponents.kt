@@ -11,15 +11,29 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,11 +44,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.EarningsEngine
 import com.google.android.gms.ads.AdError
@@ -45,6 +62,7 @@ import com.google.android.gms.ads.AdValue
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.OnPaidEventListener
 import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
@@ -54,6 +72,26 @@ import kotlinx.coroutines.flow.asStateFlow
 
 private fun isRobolectricEnvironment(): Boolean =
   Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
+
+object AdMobSdkInitializer {
+  private val _isInitialized = MutableStateFlow(false)
+  val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
+
+  @Volatile
+  private var initStarted = false
+
+  fun initialize(context: Context) {
+    if (isRobolectricEnvironment() || initStarted) return
+    initStarted = true
+    runCatching {
+      MobileAds.initialize(context.applicationContext) {
+        _isInitialized.value = true
+      }
+    }.onFailure {
+      initStarted = false
+    }
+  }
+}
 
 tailrec fun Context.findActivity(): Activity? = when (this) {
   is Activity -> this
@@ -133,10 +171,12 @@ class RewardedAdController(
   private val _loadState = MutableStateFlow<RewardedAdLoadState>(RewardedAdLoadState.Idle)
   val loadState: StateFlow<RewardedAdLoadState> = _loadState.asStateFlow()
 
-  fun preload() {
+  fun preload(forceRetry: Boolean = false) {
     if (isDisposed || isRobolectricEnvironment()) return
     if (loadedAd != null || _loadState.value is RewardedAdLoadState.Loading) return
+    if (!forceRetry && _loadState.value is RewardedAdLoadState.Showing) return
 
+    AdMobSdkInitializer.initialize(appContext)
     _loadState.value = RewardedAdLoadState.Loading
     runCatching {
       RewardedAd.load(
@@ -191,7 +231,7 @@ class RewardedAdController(
 
     val ad = loadedAd
     if (ad == null) {
-      preload()
+      preload(forceRetry = true)
       val msg = when (val state = _loadState.value) {
         is RewardedAdLoadState.Unavailable -> "${state.message}. Retrying ad load..."
         is RewardedAdLoadState.Loading -> "Loading rewarded ad, please try again in a moment..."
@@ -238,7 +278,7 @@ class RewardedAdController(
 
       override fun onAdFailedToShowFullScreenContent(adError: AdError) {
         _loadState.value = RewardedAdLoadState.Unavailable(adError.message)
-        preload()
+        preload(forceRetry = true)
         if (!session.settled) {
           session.settled = true
           session.onNotCompleted("Could not show rewarded ad: ${adError.message}")
@@ -266,22 +306,95 @@ fun rememberRewardedAdController(
   adUnitId: String? = null,
 ): RewardedAdController {
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val isInspection = LocalInspectionMode.current
+  val sdkInitialized by AdMobSdkInitializer.isInitialized.collectAsStateWithLifecycle()
   val resolvedUnitId = remember(adUnitId, context) {
     adUnitId?.takeIf { it.isNotBlank() } ?: context.getString(R.string.admob_rewarded_unit_id)
   }
   val controller = remember(resolvedUnitId, context.applicationContext) {
     RewardedAdController(context.applicationContext, resolvedUnitId)
   }
-  DisposableEffect(controller, isInspection) {
+  LaunchedEffect(controller, sdkInitialized, isInspection) {
+    if (!isInspection && !isRobolectricEnvironment() && sdkInitialized) {
+      controller.preload()
+    }
+  }
+  DisposableEffect(controller, lifecycleOwner, isInspection) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (!isInspection && !isRobolectricEnvironment() && event == Lifecycle.Event.ON_RESUME) {
+        val state = controller.loadState.value
+        if (state is RewardedAdLoadState.Idle || state is RewardedAdLoadState.Unavailable) {
+          controller.preload(forceRetry = true)
+        }
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
     if (!isInspection && !isRobolectricEnvironment()) {
       controller.preload()
     }
     onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
       controller.dispose()
     }
   }
   return controller
+}
+
+@Composable
+fun RewardedAdButton(
+  adLoadState: RewardedAdLoadState,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  readyText: String = "Watch Ad (+10%)",
+  loadingText: String = "Loading Ad…",
+  showingText: String = "Playing Ad…",
+  unavailableText: String = "Retry Ad (+10%)",
+  colors: ButtonColors = ButtonDefaults.buttonColors(
+    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+  ),
+  contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+) {
+  val resolvedColors = colors
+  val isBusy = adLoadState is RewardedAdLoadState.Loading || adLoadState is RewardedAdLoadState.Showing
+  AnimatedButton(
+    onClick = onClick,
+    enabled = adLoadState !is RewardedAdLoadState.Showing,
+    modifier = modifier.height(50.dp),
+    shape = RoundedCornerShape(12.dp),
+    colors = resolvedColors,
+    contentPadding = contentPadding,
+  ) {
+    when (adLoadState) {
+      is RewardedAdLoadState.Loading, is RewardedAdLoadState.Showing -> {
+        CircularProgressIndicator(
+          modifier = Modifier.size(16.dp),
+          strokeWidth = 2.dp,
+        )
+      }
+      is RewardedAdLoadState.Unavailable -> {
+        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+      }
+      else -> {
+        Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+      }
+    }
+    Spacer(Modifier.width(6.dp))
+    Text(
+      text = when (adLoadState) {
+        is RewardedAdLoadState.Loading -> loadingText
+        is RewardedAdLoadState.Showing -> showingText
+        is RewardedAdLoadState.Unavailable -> unavailableText
+        else -> readyText
+      },
+      style = MaterialTheme.typography.labelLarge.copy(
+        fontWeight = if (isBusy) FontWeight.SemiBold else FontWeight.Bold,
+      ),
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
 }
 
 @Composable

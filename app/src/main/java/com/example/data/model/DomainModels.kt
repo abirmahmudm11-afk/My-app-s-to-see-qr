@@ -414,4 +414,5 @@ data class AppPreferences(
   val marketingConsent: Boolean = false,
   val darkThemeEnabled: Boolean = false,
   val reducedMotionEnabled: Boolean = false,
+  val autoRewardedAdOnScan: Boolean = false,
 )

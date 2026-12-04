@@ -21,6 +21,7 @@ class AppPreferencesDataStore(private val context: Context) {
     val MARKETING_CONSENT = booleanPreferencesKey("marketing_consent")
     val DARK_THEME = booleanPreferencesKey("dark_theme")
     val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
+    val AUTO_REWARDED_AD_ON_SCAN = booleanPreferencesKey("auto_rewarded_ad_on_scan")
   }
 
   val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
@@ -33,6 +34,7 @@ class AppPreferencesDataStore(private val context: Context) {
       marketingConsent = prefs[Keys.MARKETING_CONSENT] ?: false,
       darkThemeEnabled = prefs[Keys.DARK_THEME] ?: false,
       reducedMotionEnabled = prefs[Keys.REDUCED_MOTION] ?: false,
+      autoRewardedAdOnScan = prefs[Keys.AUTO_REWARDED_AD_ON_SCAN] ?: false,
     )
   }
 
@@ -65,5 +67,9 @@ class AppPreferencesDataStore(private val context: Context) {
 
   suspend fun setReducedMotion(enabled: Boolean) {
     context.dataStore.edit { it[Keys.REDUCED_MOTION] = enabled }
+  }
+
+  suspend fun setAutoRewardedAdOnScan(enabled: Boolean) {
+    context.dataStore.edit { it[Keys.AUTO_REWARDED_AD_ON_SCAN] = enabled }
   }
 }

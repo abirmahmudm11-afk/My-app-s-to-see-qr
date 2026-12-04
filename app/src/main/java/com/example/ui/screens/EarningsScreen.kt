@@ -69,6 +69,7 @@ import com.example.ui.components.AnimatedOutlinedButton
 import com.example.ui.components.AnimatedTextButton
 import com.example.ui.components.GlowingPillBadge
 import com.example.ui.components.GuestModeBanner
+import com.example.ui.components.RewardedAdButton
 import com.example.ui.components.RewardedAdLoadState
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.atmosphericBackdrop
@@ -303,40 +304,17 @@ fun EarningsScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              AnimatedButton(
+              RewardedAdButton(
+                adLoadState = adLoadState,
                 onClick = onWatchRewardedAd,
-                enabled = adLoadState !is RewardedAdLoadState.Showing,
                 modifier = Modifier
                   .weight(1.25f)
-                  .height(50.dp)
                   .testTag("earnings_watch_ad_button"),
-                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                   containerColor = extended.heroCtaBg,
                   contentColor = extended.heroCtaFg,
                 ),
-              ) {
-                if (adLoadState is RewardedAdLoadState.Loading || adLoadState is RewardedAdLoadState.Showing) {
-                  CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    color = extended.heroCtaFg,
-                    strokeWidth = 2.dp,
-                  )
-                } else {
-                  Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(6.dp))
-                Text(
-                  text = when (adLoadState) {
-                    is RewardedAdLoadState.Loading -> "Loading Ad…"
-                    is RewardedAdLoadState.Showing -> "Playing Ad…"
-                    else -> "Watch Ad (+10%)"
-                  },
-                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
+              )
 
               AnimatedOutlinedButton(
                 onClick = onOpenScan,

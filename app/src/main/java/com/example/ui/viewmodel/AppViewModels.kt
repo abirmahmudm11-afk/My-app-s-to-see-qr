@@ -537,6 +537,12 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     }
   }
 
+  fun setAutoRewardedAdOnScan(enabled: Boolean) {
+    viewModelScope.launch {
+      container.preferencesDataStore.setAutoRewardedAdOnScan(enabled)
+    }
+  }
+
   fun setMarketingConsent(enabled: Boolean) {
     viewModelScope.launch {
       container.preferencesDataStore.setMarketingConsent(enabled)

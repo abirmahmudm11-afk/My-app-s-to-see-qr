@@ -772,4 +772,157 @@ class AppUiRobolectricTest {
     composeTestRule.waitForIdle()
     assertTrue(dismissClicked)
   }
+
+  @Test
+  fun tutorialScreenSkipButtonCompletesImmediatelyAndStep5LaunchesEarnings() {
+    var completed = false
+    var launchedRoute: String? = null
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        com.example.ui.screens.TutorialScreen(
+          reducedMotion = true,
+          onBack = {},
+          onComplete = { completed = true },
+          onLaunchRoute = { launchedRoute = it },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("tutorial_step_pill_4").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("tutorial_try_action_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(com.example.ui.navigation.Routes.EARNINGS, launchedRoute)
+
+    composeTestRule.onNodeWithTag("tutorial_skip_button").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(completed)
+  }
+
+  @Test
+  fun scanScreenDecodesWifiQrAndHomeQuickSearchDispatchesQuery() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val scannerViewModel = ScannerViewModel(container)
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        ScanScreen(
+          scannerViewModel = scannerViewModel,
+          scanContext = null,
+          reducedMotion = true,
+          adLoadState = RewardedAdLoadState.Unavailable("Offline"),
+          onClearScanContext = {},
+          onOpenProductDetail = {},
+          onOpenHistory = {},
+          onOpenRewardsOrPromo = {},
+          onWatchRewardedAdForScan = { _, _ -> },
+          onShowMessage = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("scanner_manual_entry_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("manual_barcode_input")
+      .performTextInput("WIFI:T:WPA;S:ShopWiFi;P:scan2026;;")
+    composeTestRule.onNodeWithTag("manual_barcode_submit_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("Wi-Fi QR Network").assertIsDisplayed()
+    composeTestRule.onNodeWithText("SSID: ShopWiFi").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("scanner_watch_rewarded_ad_button")
+      .assertTextContains("Retry Rewarded Ad (+10% Share)")
+  }
+
+  @Test
+  fun homeScreenQuickSearchSubmitsToCatalog() {
+    var searchedQuery: String? = null
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        com.example.ui.screens.HomeScreen(
+          uiState = MainUiState(),
+          onOpenScan = {},
+          onRescan = {},
+          onOpenDiscover = {},
+          onOpenRewards = {},
+          onOpenReceiptSubmit = {},
+          onOpenProduct = {},
+          onOpenNotifications = {},
+          onOpenScanHistory = {},
+          onOpenAdmin = {},
+          onSignInRequested = {},
+          onSearchCatalog = { searchedQuery = it },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNode(hasScrollToNodeAction())
+      .performScrollToNode(hasTestTag("home_quick_search_input"))
+    composeTestRule.onNodeWithTag("home_quick_search_input").performTextInput("Nutella")
+    composeTestRule.onNodeWithTag("home_quick_search_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("Nutella", searchedQuery)
+  }
+
+  @Test
+  fun scanScreenAutoTriggersRewardedAdAfterSuccessfulScanAndDisplaysQrProductCard() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val scannerViewModel = ScannerViewModel(container)
+
+    var autoAdSource: String? = null
+    var autoAdCode: String? = null
+    var toggledAutoAd: Boolean? = null
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        ScanScreen(
+          scannerViewModel = scannerViewModel,
+          scanContext = null,
+          reducedMotion = true,
+          adLoadState = RewardedAdLoadState.Ready,
+          autoRewardedAdOnScan = true,
+          isSignedIn = true,
+          onToggleAutoRewardedAd = { toggledAutoAd = it },
+          onClearScanContext = {},
+          onOpenProductDetail = {},
+          onOpenHistory = {},
+          onOpenRewardsOrPromo = {},
+          onWatchRewardedAdForScan = { source, code ->
+            autoAdSource = source
+            autoAdCode = code
+          },
+          onShowMessage = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("scanner_ad_status_pill")
+      .assertIsDisplayed()
+      .assertTextContains("Rewarded Ad Ready (+10%)")
+    composeTestRule.onNodeWithTag("scanner_auto_ad_toggle")
+      .assertIsDisplayed()
+      .assertTextContains("Auto-Ad On")
+      .performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(false, toggledAutoAd)
+
+    composeTestRule.onNodeWithTag("scanner_manual_entry_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("manual_barcode_input")
+      .performTextInput("https://world.openfoodfacts.org/product/3017620422003")
+    composeTestRule.onNodeWithTag("manual_barcode_submit_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("QR Product Link").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("scanner_qr_linked_product_card").assertIsDisplayed()
+    assertEquals("QR_SCAN", autoAdSource)
+    assertEquals("https://world.openfoodfacts.org/product/3017620422003", autoAdCode)
+  }
 }

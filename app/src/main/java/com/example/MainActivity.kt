@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
@@ -88,6 +89,7 @@ import androidx.navigation.navArgument
 import com.example.di.AppContainer
 import com.example.domain.BarcodeValidator
 import com.example.domain.SupportedBarcodeFormat
+import com.example.ui.components.AdMobSdkInitializer
 import com.example.ui.components.rememberRewardedAdController
 import com.example.ui.navigation.Routes
 import com.example.ui.screens.AboutScreen
@@ -117,7 +119,6 @@ import com.example.ui.theme.Scan2MoneyTheme
 import com.example.ui.viewmodel.MainAppViewModel
 import com.example.ui.viewmodel.ProductDetailViewModel
 import com.example.ui.viewmodel.ScannerViewModel
-import com.google.android.gms.ads.MobileAds
 
 class MainActivity : ComponentActivity() {
   private val appContainer: AppContainer by lazy(LazyThreadSafetyMode.NONE) {
@@ -127,9 +128,7 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-    if (!Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) {
-      runCatching { MobileAds.initialize(this) {} }
-    }
+    AdMobSdkInitializer.initialize(applicationContext)
     setContent {
       Scan2MoneyRoot(appContainer)
     }
@@ -147,6 +146,7 @@ private enum class RootStage {
   LOADING,
   ONBOARDING,
   AUTH,
+  TUTORIAL,
   MAIN,
 }
 
@@ -160,6 +160,7 @@ private fun Scan2MoneyRoot(container: AppContainer) {
   val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
   var forceAuthModal by remember { mutableStateOf(false) }
+  var pendingTutorialRoute by remember { mutableStateOf<String?>(null) }
 
   val rewardedAdController = rememberRewardedAdController()
   val rewardedAdLoadState by rewardedAdController.loadState.collectAsStateWithLifecycle()
@@ -217,6 +218,7 @@ private fun Scan2MoneyRoot(container: AppContainer) {
     !uiState.preferencesLoaded -> RootStage.LOADING
     !uiState.preferences.onboardingCompleted -> RootStage.ONBOARDING
     forceAuthModal || (uiState.firebaseUser == null && !uiState.preferences.guestMode) -> RootStage.AUTH
+    !uiState.preferences.tutorialCompleted -> RootStage.TUTORIAL
     else -> RootStage.MAIN
   }
 
@@ -334,6 +336,32 @@ private fun Scan2MoneyRoot(container: AppContainer) {
           }
         }
 
+        RootStage.TUTORIAL -> {
+          BackHandler {
+            mainViewModel.setTutorialCompleted(true)
+          }
+          Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            contentWindowInsets = WindowInsets.safeDrawing,
+          ) { padding ->
+            Box(
+              modifier = Modifier
+                .padding(padding)
+                .fillMaxSize(),
+            ) {
+              TutorialScreen(
+                reducedMotion = reducedMotion,
+                onBack = { mainViewModel.setTutorialCompleted(true) },
+                onComplete = { mainViewModel.setTutorialCompleted(true) },
+                onLaunchRoute = { target ->
+                  pendingTutorialRoute = target
+                  mainViewModel.setTutorialCompleted(true)
+                },
+              )
+            }
+          }
+        }
+
         RootStage.MAIN -> {
           key(uiState.firebaseUser?.uid ?: "guest") {
             val navController = rememberNavController()
@@ -362,6 +390,16 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                 }
                 launchSingleTop = true
                 restoreState = true
+              }
+            }
+
+            LaunchedEffect(pendingTutorialRoute) {
+              val target = pendingTutorialRoute ?: return@LaunchedEffect
+              pendingTutorialRoute = null
+              if (target in topLevelRoutes) {
+                navigateTopLevel(target)
+              } else {
+                navController.navigate(target)
               }
             }
 
@@ -463,6 +501,11 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                               onSignInRequested = { forceAuthModal = true },
                               onOpenTutorial = { navController.navigate(Routes.TUTORIAL) },
                               onDismissTutorial = { mainViewModel.setTutorialCompleted(true) },
+                              adLoadState = rewardedAdLoadState,
+                              onSearchCatalog = { query ->
+                                mainViewModel.searchCatalog(query)
+                                navigateTopLevel(Routes.DISCOVER)
+                              },
                             )
                           }
                         }
@@ -489,6 +532,9 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                             reducedMotion = uiState.preferences.reducedMotionEnabled,
                             earningsBalanceMicros = uiState.earningsWallet.availableMicros,
                             adLoadState = rewardedAdLoadState,
+                            autoRewardedAdOnScan = uiState.preferences.autoRewardedAdOnScan,
+                            isSignedIn = uiState.firebaseUser != null,
+                            onToggleAutoRewardedAd = { enabled -> mainViewModel.setAutoRewardedAdOnScan(enabled) },
                             onClearScanContext = { mainViewModel.clearScanContext() },
                             onOpenProductDetail = { barcode -> navController.navigate(Routes.productDetail(barcode)) },
                             onOpenHistory = { navigateTopLevel(Routes.SCAN_HISTORY) },
@@ -649,6 +695,13 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                                   is BarcodeValidator.QrPayloadResolution.PromoCode -> {
                                     mainViewModel.showFeedback("Promo '${qr.code}' selected.")
                                     navController.navigate(Routes.receiptSubmit(qr.campaignHint))
+                                  }
+                                  is BarcodeValidator.QrPayloadResolution.WifiNetwork -> {
+                                    mainViewModel.showFeedback("Wi-Fi QR: ${qr.ssid} (${qr.security})")
+                                  }
+                                  is BarcodeValidator.QrPayloadResolution.CryptoAddress -> {
+                                    mainViewModel.showFeedback("BEP-20 wallet QR ready for cashout.")
+                                    navigateTopLevel(Routes.EARNINGS)
                                   }
                                   BarcodeValidator.QrPayloadResolution.ProductBarcode -> {
                                     navController.navigate(Routes.productDetail(scan.barcodeValue))
