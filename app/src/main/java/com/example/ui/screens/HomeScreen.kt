@@ -88,9 +88,11 @@ import com.example.ui.components.AnimatedButton
 import com.example.ui.components.AnimatedIconButton
 import com.example.ui.components.AnimatedOutlinedButton
 import com.example.ui.components.AnimatedTextButton
+import com.example.ui.components.AnimatedUsdMicrosText
 import com.example.ui.components.GlowingPillBadge
 import com.example.ui.components.GuestModeBanner
 import com.example.ui.components.LivePulseDot
+import com.example.ui.components.MotionStaggeredEntrance
 import com.example.ui.components.ProductSummaryCard
 import com.example.ui.components.QuestMissionsSectionCard
 import com.example.ui.components.RewardedAdLoadState
@@ -100,6 +102,7 @@ import com.example.ui.components.VerificationLabel
 import com.example.ui.components.atmosphericBackdrop
 import com.example.ui.components.bounceClickable
 import com.example.ui.components.formatTimestamp
+import com.example.ui.components.premiumHeroSheen
 import com.example.ui.components.sharedProductBounds
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.TabularDataStyle
@@ -161,13 +164,14 @@ fun HomeScreen(
     ) {
       // Expressive Top Header
       item {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        MotionStaggeredEntrance(index = 0) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
           Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
@@ -180,7 +184,7 @@ fun HomeScreen(
               LivePulseDot(color = MaterialTheme.colorScheme.primary, size = 5.dp)
             }
             Text(
-              text = uiState.firebaseUser?.displayName?.let { "Hey, $it" } ?: "SCAN2MONEY",
+              text = uiState.firebaseUser?.displayName?.let { "Hey, $it" } ?: "Scan2Money",
               style = MaterialTheme.typography.displayMedium,
               color = MaterialTheme.colorScheme.onBackground,
               maxLines = 1,
@@ -251,6 +255,7 @@ fun HomeScreen(
               }
             }
           }
+        }
         }
       }
 
@@ -356,92 +361,126 @@ fun HomeScreen(
 
       // Theme-Adaptive Vault Balance Card
       item {
-        Surface(
-          shape = RoundedCornerShape(24.dp),
-          color = Color.Transparent,
-          border = BorderStroke(1.dp, extended.heroBorderBrush),
-        ) {
-          Column(
-            modifier = Modifier
-              .fillMaxWidth()
-              .background(extended.heroBrush)
-              .drawBehind {
-                drawCircle(
-                  brush = Brush.radialGradient(
-                    colors = listOf(extended.heroRadialTint, Color.Transparent),
-                    center = Offset(size.width * 0.9f, size.height * 0.1f),
-                    radius = size.width * 0.52f,
-                  ),
-                  radius = size.width * 0.52f,
-                  center = Offset(size.width * 0.9f, size.height * 0.1f),
-                )
-              }
-              .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+        MotionStaggeredEntrance(index = 1) {
+          Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, extended.heroBorderBrush),
           ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.Top,
-            ) {
-              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                  text = "AD EARNINGS (10% SHARE)",
-                  style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
-                  color = extended.heroSecondaryText,
-                )
-                Row(
-                  verticalAlignment = Alignment.Bottom,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Text(
-                    text = EarningsEngine.formatUsdFromMicros(uiState.earningsWallet.availableMicros),
-                    style = TabularFigureLargeStyle,
-                    color = extended.heroPrimaryText,
-                    modifier = Modifier.testTag("home_earnings_balance_value"),
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .background(extended.heroBrush)
+                .premiumHeroSheen(extended.heroPositiveAccent)
+                .drawBehind {
+                  drawCircle(
+                    brush = Brush.radialGradient(
+                      colors = listOf(extended.heroRadialTint, Color.Transparent),
+                      center = Offset(size.width * 0.9f, size.height * 0.1f),
+                      radius = size.width * 0.52f,
+                    ),
+                    radius = size.width * 0.52f,
+                    center = Offset(size.width * 0.9f, size.height * 0.1f),
                   )
-                  Surface(
-                    color = extended.heroBadgeBg,
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.padding(bottom = 7.dp),
+                }
+                .padding(22.dp),
+              verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+              BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val stackBadgeBelow = maxWidth < 310.dp
+                val balanceSummary: @Composable (Modifier) -> Unit = { colMod ->
+                  Column(
+                    modifier = colMod,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                   ) {
                     Text(
-                      text = "USDT",
-                      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                      color = extended.heroBadgeText,
-                      modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                      text = "AD EARNINGS (10% SHARE)",
+                      style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                      color = extended.heroSecondaryText,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                      verticalAlignment = Alignment.Bottom,
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      AnimatedUsdMicrosText(
+                        micros = uiState.earningsWallet.availableMicros,
+                        style = TabularFigureLargeStyle,
+                        color = extended.heroPrimaryText,
+                        modifier = Modifier.testTag("home_earnings_balance_value"),
+                      )
+                    Surface(
+                      color = extended.heroBadgeBg,
+                      shape = RoundedCornerShape(999.dp),
+                      modifier = Modifier.padding(bottom = 7.dp),
+                    ) {
+                      Text(
+                        text = "USDT",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = extended.heroBadgeText,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                      )
+                    }
+                  }
+                  Text(
+                    text = "Min $1.00 Binance BEP-20 payout · $animatedAvailablePoints PTS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = extended.heroSecondaryText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+
+              val adsBadgeChip: @Composable () -> Unit = {
+                Surface(
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .bounceClickable(onClick = onOpenRewards),
+                  color = extended.heroChipBg,
+                  shape = RoundedCornerShape(12.dp),
+                  border = BorderStroke(1.dp, extended.heroChipBorder),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalAlignment = if (stackBadgeBelow) Alignment.Start else Alignment.End,
+                  ) {
+                    Text(
+                      text = "${uiState.earningsWallet.adCompletionCount} Ads",
+                      style = TabularDataStyle.copy(fontWeight = FontWeight.Bold),
+                      color = extended.heroPositiveAccent,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                      text = "$animatedPendingPoints PTS pend.",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = extended.heroWarningAccent,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
                     )
                   }
                 }
-                Text(
-                  text = "Min $1.00 Binance BEP-20 payout · $animatedAvailablePoints PTS",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = extended.heroSecondaryText,
-                )
               }
 
-              Surface(
-                modifier = Modifier
-                  .clip(RoundedCornerShape(12.dp))
-                  .bounceClickable(onClick = onOpenRewards),
-                color = extended.heroChipBg,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, extended.heroChipBorder),
-              ) {
+              if (stackBadgeBelow) {
                 Column(
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                  horizontalAlignment = Alignment.End,
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                  Text(
-                    text = "${uiState.earningsWallet.adCompletionCount} Ads",
-                    style = TabularDataStyle.copy(fontWeight = FontWeight.Bold),
-                    color = extended.heroPositiveAccent,
-                  )
-                  Text(
-                    text = "$animatedPendingPoints PTS pend.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = extended.heroWarningAccent,
-                  )
+                  balanceSummary(Modifier.fillMaxWidth())
+                  adsBadgeChip()
+                }
+              } else {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  verticalAlignment = Alignment.Top,
+                ) {
+                  balanceSummary(Modifier.weight(1f))
+                  adsBadgeChip()
                 }
               }
             }
@@ -464,7 +503,12 @@ fun HomeScreen(
               ) {
                 Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(7.dp))
-                Text("Scan & Earn", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                Text(
+                  text = "Scan & Earn",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
 
               AnimatedOutlinedButton(
@@ -487,7 +531,13 @@ fun HomeScreen(
                   modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(7.dp))
-                Text("Withdraw", color = extended.heroSecondaryBtnFg, style = MaterialTheme.typography.labelLarge)
+                Text(
+                  text = "Withdraw",
+                  color = extended.heroSecondaryBtnFg,
+                  style = MaterialTheme.typography.labelLarge,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
             }
 
@@ -500,9 +550,9 @@ fun HomeScreen(
                 enabled = adLoadState !is RewardedAdLoadState.Showing,
                 modifier = Modifier
                   .weight(1f)
-                  .height(42.dp)
+                  .height(48.dp)
                   .testTag("home_watch_ad_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, extended.heroBadgeText.copy(alpha = 0.35f)),
                 colors = ButtonDefaults.outlinedButtonColors(
                   containerColor = extended.heroBadgeBg,
@@ -531,7 +581,7 @@ fun HomeScreen(
                     is RewardedAdLoadState.Unavailable -> "Retry Ad (+10%)"
                     else -> "Watch Ad (+10%)"
                   },
-                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -540,9 +590,9 @@ fun HomeScreen(
                 onClick = { onOpenReceiptSubmit(null) },
                 modifier = Modifier
                   .weight(1f)
-                  .height(42.dp)
+                  .height(48.dp)
                   .testTag("home_log_receipt_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, extended.heroChipBorder),
                 colors = ButtonDefaults.outlinedButtonColors(
                   containerColor = extended.heroChipBg,
@@ -552,19 +602,26 @@ fun HomeScreen(
               ) {
                 Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Log Receipt", style = MaterialTheme.typography.labelMedium)
+                Text(
+                  text = "Log Receipt",
+                  style = MaterialTheme.typography.labelLarge,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
             }
+          }
           }
         }
       }
 
       // Tinted Quick-Action Bento Strip
       item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        MotionStaggeredEntrance(index = 2) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
           QuickAccessTile(
             icon = Icons.Rounded.Search,
             label = "Discover",
@@ -602,11 +659,13 @@ fun HomeScreen(
               .testTag("home_bento_history"),
           )
         }
+        }
       }
 
       // Live Open Food Facts Quick Search Strip
       item {
-        Surface(
+        MotionStaggeredEntrance(index = 3) {
+          Surface(
           shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surface,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -651,12 +710,13 @@ fun HomeScreen(
               },
               shape = RoundedCornerShape(12.dp),
               modifier = Modifier
-                .height(48.dp)
+                .height(56.dp)
                 .testTag("home_quick_search_button"),
             ) {
               Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Search catalog", modifier = Modifier.size(18.dp))
             }
           }
+        }
         }
       }
 
@@ -771,7 +831,7 @@ fun HomeScreen(
         val homeCatalog = uiState.cachedCatalog.take(6)
         if (isWide) {
           val catalogRows = homeCatalog.chunked(2)
-          items(catalogRows) { pair ->
+          items(catalogRows, key = { row -> row.joinToString("_") { it.barcode } }) { pair ->
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -848,24 +908,30 @@ private fun EmptyScanWelcomeCard(
         }
       }
 
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+      Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
         AnimatedOutlinedButton(
           onClick = onOpenDiscover,
-          modifier = Modifier.weight(1f),
-          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier
+            .weight(1f)
+            .height(48.dp),
+          shape = RoundedCornerShape(12.dp),
+          contentPadding = PaddingValues(horizontal = 10.dp),
         ) {
           Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(6.dp))
-          Text("Live Catalog")
+          Text("Live Catalog", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         AnimatedButton(
           onClick = onOpenScan,
-          modifier = Modifier.weight(1f),
-          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier
+            .weight(1f)
+            .height(48.dp),
+          shape = RoundedCornerShape(12.dp),
+          contentPadding = PaddingValues(horizontal = 10.dp),
         ) {
           Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(6.dp))
-          Text("Scan Now", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+          Text("Scan Now", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
     }
@@ -956,26 +1022,52 @@ private fun ScanActivityAnalyticsCard(
         .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text("Scan Activity", style = MaterialTheme.typography.titleLarge)
-          Text(
-            text = "${scans.size} scans saved",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val stackHeader = maxWidth < 330.dp
+        if (stackHeader) {
+          Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Column {
+              Text("Scan Activity", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(
+                text = "${scans.size} scans saved",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            SlidingSegmentedPillBar(
+              options = listOf("7 Days", "Formats"),
+              selectedIndex = chartTab,
+              onSelect = onSelectTab,
+              modifier = Modifier.fillMaxWidth(),
+              height = 38.dp,
+            )
+          }
+        } else {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Scan Activity", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(
+                text = "${scans.size} scans saved",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            SlidingSegmentedPillBar(
+              options = listOf("7 Days", "Formats"),
+              selectedIndex = chartTab,
+              onSelect = onSelectTab,
+              modifier = Modifier.width(164.dp),
+              height = 38.dp,
+            )
+          }
         }
-        SlidingSegmentedPillBar(
-          options = listOf("7 Days", "Formats"),
-          selectedIndex = chartTab,
-          onSelect = onSelectTab,
-          modifier = Modifier.width(164.dp),
-          height = 38.dp,
-        )
       }
 
       if (chartTab == 0) {
@@ -1166,7 +1258,7 @@ private fun RecentScanWithRescanCard(
       .bounceClickable(onClick = onInspect),
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
   ) {
     Column(
       modifier = Modifier.padding(14.dp),
@@ -1251,6 +1343,7 @@ private fun RecentScanWithRescanCard(
         }
         AnimatedOutlinedButton(
           onClick = onRescan,
+          modifier = Modifier.height(44.dp),
           shape = RoundedCornerShape(10.dp),
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         ) {

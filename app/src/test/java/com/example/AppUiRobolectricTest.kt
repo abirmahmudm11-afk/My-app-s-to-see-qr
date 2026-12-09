@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.AdminRole
 import com.example.data.model.AdminRoleName
@@ -1467,5 +1468,392 @@ class AppUiRobolectricTest {
     val nextTrigger = com.example.notifications.DailyReminderScheduler.computeNextTriggerMillis(19, 0, now)
     assertTrue(nextTrigger > now)
     assertTrue(com.example.notifications.DailyReminderScheduler.sendTestReminderNotification(app))
+  }
+
+  @Test
+  @Config(sdk = [35], qualifiers = "w320dp-h568dp-mdpi")
+  fun narrowPhoneQualifiersRenderAllPrimaryScreensWithoutOverflow() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val scannerViewModel = ScannerViewModel(container)
+    val state = MainUiState(
+      earningsWallet = EarningsWallet(availableMicros = 1_250_000L, lifetimeEarnedMicros = 2_500_000L, adCompletionCount = 5L),
+      wallet = RewardWallet(availablePoints = 420L, pendingPoints = 30L, redeemedPoints = 100L),
+    )
+    val pageState = androidx.compose.runtime.mutableIntStateOf(0)
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        when (pageState.intValue) {
+          0 -> com.example.ui.screens.HomeScreen(
+            uiState = state,
+            onOpenScan = {},
+            onRescan = {},
+            onOpenDiscover = {},
+            onOpenRewards = {},
+            onOpenReceiptSubmit = {},
+            onOpenProduct = {},
+            onOpenNotifications = {},
+            onOpenScanHistory = {},
+            onOpenAdmin = {},
+            onSignInRequested = {},
+          )
+          1 -> com.example.ui.screens.TutorialScreen(
+            reducedMotion = true,
+            onBack = {},
+            onComplete = {},
+            onLaunchRoute = {},
+          )
+          2 -> EarningsScreen(
+            uiState = state,
+            adLoadState = RewardedAdLoadState.Ready,
+            onWatchRewardedAd = {},
+            onOpenScan = {},
+            onOpenRewards = {},
+            onRequestWithdrawal = { _, _ -> },
+            onSignInRequested = {},
+          )
+          3 -> RewardsScreen(
+            uiState = state,
+            onSubmitReceipt = {},
+            onRedeemVoucher = { _, _ -> },
+            onRequestPayout = { _, _, _, _ -> },
+            onOpenTransaction = {},
+            onSignInRequested = {},
+          )
+          else -> ScanScreen(
+            scannerViewModel = scannerViewModel,
+            scanContext = null,
+            reducedMotion = true,
+            onClearScanContext = {},
+            onOpenProductDetail = {},
+            onOpenHistory = {},
+            onOpenRewardsOrPromo = {},
+            onWatchRewardedAdForScan = { _, _ -> },
+            onShowMessage = {},
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_earnings_balance_value").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_scan_item_button").performScrollTo().assertIsDisplayed()
+
+    composeTestRule.runOnUiThread { pageState.intValue = 1 }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("tutorial_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("tutorial_step_pill_4").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("tutorial_step_counter").assertTextContains("Step 5 of 5")
+
+    composeTestRule.runOnUiThread { pageState.intValue = 2 }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("earnings_watch_ad_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNode(hasScrollToNodeAction())
+      .performScrollToNode(hasTestTag("withdrawal_submit_button"))
+    composeTestRule.onNodeWithTag("withdrawal_submit_button").assertIsDisplayed()
+
+    composeTestRule.runOnUiThread { pageState.intValue = 3 }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNode(hasScrollToNodeAction())
+      .performScrollToNode(hasTestTag("rewards_log_receipt_button"))
+    composeTestRule.onNodeWithTag("rewards_log_receipt_button").assertIsDisplayed()
+    composeTestRule.onNode(hasScrollToNodeAction())
+      .performScrollToNode(hasTestTag("rewards_request_payout_button"))
+    composeTestRule.onNodeWithTag("rewards_request_payout_button").assertIsDisplayed()
+
+    composeTestRule.runOnUiThread { pageState.intValue = 4 }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("scanner_manual_entry_button").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  @Config(sdk = [35], qualifiers = "w840dp-h1000dp-xxhdpi")
+  fun tabletQualifiersRenderTwoPaneAndExpandedLayoutsCleanly() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val scannerViewModel = ScannerViewModel(container)
+    val state = MainUiState(
+      earningsWallet = EarningsWallet(availableMicros = 3_400_000L, adCompletionCount = 12L),
+      wallet = RewardWallet(availablePoints = 850L),
+    )
+    val pageState = androidx.compose.runtime.mutableIntStateOf(0)
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = true, reducedMotion = true) {
+        if (pageState.intValue == 0) {
+          com.example.ui.screens.HomeScreen(
+            uiState = state,
+            onOpenScan = {},
+            onRescan = {},
+            onOpenDiscover = {},
+            onOpenRewards = {},
+            onOpenReceiptSubmit = {},
+            onOpenProduct = {},
+            onOpenNotifications = {},
+            onOpenScanHistory = {},
+            onOpenAdmin = {},
+            onSignInRequested = {},
+          )
+        } else {
+          ScanScreen(
+            scannerViewModel = scannerViewModel,
+            scanContext = null,
+            reducedMotion = true,
+            onClearScanContext = {},
+            onOpenProductDetail = {},
+            onOpenHistory = {},
+            onOpenRewardsOrPromo = {},
+            onWatchRewardedAdForScan = { _, _ -> },
+            onShowMessage = {},
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_earnings_balance_value").assertIsDisplayed()
+
+    composeTestRule.runOnUiThread { pageState.intValue = 1 }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("scanner_manual_entry_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun cloudSyncErrorBannerInvokesRetryAndHideCallbacks() {
+    var retried = false
+    var dismissed = false
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        CloudSyncErrorBanner(
+          syncError = "Missing or insufficient Firestore permissions.",
+          onRetry = { retried = true },
+          onDismiss = { dismissed = true },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("cloud_sync_error_banner").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("cloud_sync_retry_button").performClick()
+    composeTestRule.onNodeWithTag("cloud_sync_dismiss_button").performClick()
+    assertTrue(retried)
+    assertTrue(dismissed)
+  }
+
+  @Test
+  fun mainAppViewModelCancelSignInAndGuestModeResetSigningInState() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val vm = com.example.ui.viewmodel.MainAppViewModel(container)
+
+    vm.cancelSignIn()
+    assertEquals(false, vm.uiState.value.isSigningIn)
+    assertEquals(null, vm.uiState.value.authError)
+
+    vm.enterGuestMode()
+    assertEquals(false, vm.uiState.value.isSigningIn)
+    assertEquals(null, vm.uiState.value.cloudSyncError)
+    vm.clearCloudSyncError()
+    assertEquals(null, vm.uiState.value.cloudSyncError)
+  }
+
+  @Test
+  fun mainAppViewModelEnterGuestModeWithCountryPersistsRegionAndGuestPrefs() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val vm = com.example.ui.viewmodel.MainAppViewModel(container)
+
+    vm.enterGuestMode("JP")
+    val future = java.util.concurrent.CompletableFuture.supplyAsync {
+      runBlocking {
+        kotlinx.coroutines.withTimeout(15_000L) {
+          container.preferencesDataStore.preferencesFlow.first {
+            it.onboardingCompleted && it.guestMode && it.countryCode == "JP"
+          }
+        }
+      }
+    }
+    val deadline = System.currentTimeMillis() + 15_000L
+    while (!future.isDone && System.currentTimeMillis() < deadline) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      Thread.sleep(25L)
+    }
+    val prefs = future.get(2L, java.util.concurrent.TimeUnit.SECONDS)
+    assertEquals("JP", prefs.countryCode)
+    assertTrue(prefs.onboardingCompleted)
+    assertTrue(prefs.guestMode)
+  }
+
+  @Test
+  fun discoverScreenDisplaysHoistedSearchQueryAndResultsFromHomeSearch() {
+    val nutella = com.example.data.model.CatalogProduct(
+      barcode = "3017620422003",
+      name = "Nutella Hazelnut Spread",
+      brand = "Ferrero",
+      category = "Spreads",
+    )
+    val cachedOther = com.example.data.model.CatalogProduct(
+      barcode = "5449000000996",
+      name = "Classic Cola",
+      brand = "Coca-Cola",
+      category = "Beverages",
+    )
+    val state = MainUiState(
+      catalogSearchQuery = "Nutella",
+      catalogCategoryLabel = "All",
+      searchResults = listOf(nutella),
+      cachedCatalog = listOf(cachedOther),
+    )
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        com.example.ui.screens.DiscoverScreen(
+          uiState = state,
+          onQueryChange = {},
+          onSearch = {},
+          onOpenProduct = {},
+          onOpenScan = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Nutella Hazelnut Spread").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Results (1)").assertIsDisplayed()
+    assertTrue(composeTestRule.onAllNodesWithText("Classic Cola").fetchSemanticsNodes().isEmpty())
+  }
+
+  @Test
+  @Config(sdk = [35], qualifiers = "w320dp-h568dp-mdpi")
+  fun rewardsScreenRendersVoucherCardsAndLongTitlesWithoutClippingBadges() {
+    val state = MainUiState(
+      wallet = RewardWallet(availablePoints = 500L),
+      payoutRequests = listOf(
+        PayoutRequest(
+          id = "p_long",
+          userId = "u_1",
+          rewardTitle = "Supermarket Seasonal Loyalty Partner Promo Voucher",
+          pointsAmount = 250L,
+          payoutMethod = com.example.data.model.PayoutMethod.GIFT_VOUCHER.name,
+          destinationHandle = "shopper@example.com",
+          status = com.example.data.model.PayoutStatus.APPROVED.name,
+        ),
+      ),
+      receipts = listOf(
+        com.example.data.model.ReceiptSubmission(
+          id = "r_long",
+          userId = "u_1",
+          storeName = "Neighborhood Organic Grocery & Bakery Flagship Store",
+          transactionDate = "2026-12-01",
+          currencyCode = "USD",
+          totalAmount = 24.5,
+          receiptReference = "INV-8821",
+          reviewStatus = com.example.data.model.ReceiptReviewStatus.PENDING.name,
+        ),
+      ),
+    )
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        RewardsScreen(
+          uiState = state,
+          onSubmitReceipt = {},
+          onRedeemVoucher = { _, _ -> },
+          onRequestPayout = { _, _, _, _ -> },
+          onOpenTransaction = {},
+          onSignInRequested = {},
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNode(hasScrollToNodeAction())
+      .performScrollToNode(hasText("Grocery Partner Voucher"))
+    composeTestRule.onNodeWithText("Grocery Partner Voucher").assertIsDisplayed()
+
+    composeTestRule.onNode(hasScrollToNodeAction())
+      .performScrollToNode(hasText("APPROVED"))
+    composeTestRule.onNodeWithText("APPROVED").assertIsDisplayed()
+
+    composeTestRule.onNode(hasScrollToNodeAction())
+      .performScrollToNode(hasText("Pending Review"))
+    composeTestRule.onNodeWithText("Pending Review").assertIsDisplayed()
+  }
+
+  @Test
+  fun credentialManagerAuthValidatesConfigAndMapsDiagnosticErrors() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val webClientId = context.getString(R.string.default_web_client_id).trim()
+    assertTrue("default_web_client_id must be generated and non-blank", webClientId.endsWith(".apps.googleusercontent.com"))
+
+    val app = com.google.firebase.FirebaseApp.getApps(context).firstOrNull()
+      ?: com.google.firebase.FirebaseApp.initializeApp(context)!!
+    val credentialAuth = com.example.auth.CredentialManagerAuth(
+      com.google.firebase.auth.FirebaseAuth.getInstance(app),
+    )
+
+    val nonActivityResult = kotlinx.coroutines.runBlocking {
+      credentialAuth.signInWithGoogle(context)
+    }
+    assertTrue(nonActivityResult.isFailure)
+    assertTrue(
+      nonActivityResult.exceptionOrNull()?.message.orEmpty().contains("foreground screen", ignoreCase = true),
+    )
+
+    val devErrMsg = credentialAuth.mapGetCredentialException(
+      androidx.credentials.exceptions.GetCredentialCustomException("TYPE", "10: DEVELOPER_ERROR"),
+    )
+    assertTrue(devErrMsg.contains("SHA-1", ignoreCase = true))
+
+    val cancelMsg = credentialAuth.mapGetCredentialException(
+      androidx.credentials.exceptions.GetCredentialCustomException("TYPE", "16: Caller cancelled"),
+    )
+    assertTrue(cancelMsg.contains("cancelled", ignoreCase = true))
+
+    val disabledProviderMsg = credentialAuth.mapFirebaseAuthExceptionMessage(
+      com.google.firebase.auth.FirebaseAuthException("ERROR_OPERATION_NOT_ALLOWED", "Operation not allowed"),
+    )
+    assertTrue(disabledProviderMsg.contains("Firebase Console", ignoreCase = true))
+
+    val apiDevErrMsg = credentialAuth.mapApiExceptionMessage(
+      com.google.android.gms.common.api.ApiException(
+        com.google.android.gms.common.api.Status(com.google.android.gms.common.api.CommonStatusCodes.DEVELOPER_ERROR),
+      ),
+    )
+    assertTrue(apiDevErrMsg.contains("SHA-1", ignoreCase = true))
+  }
+
+  @Test
+  fun backgroundWorkSchedulerEnqueuesPeriodicAndImmediateWork() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val workConfig = androidx.work.Configuration.Builder()
+      .setMinimumLoggingLevel(android.util.Log.DEBUG)
+      .build()
+    androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(context, workConfig)
+
+    val periodicScheduled = com.example.workers.BackgroundWorkScheduler.schedulePeriodicSync(context)
+    assertTrue("Periodic WorkManager sync should schedule cleanly", periodicScheduled)
+
+    val workManager = androidx.work.WorkManager.getInstance(context)
+    val periodicInfos = workManager
+      .getWorkInfosForUniqueWork(com.example.workers.BackgroundWorkScheduler.PERIODIC_SYNC_WORK_NAME)
+      .get()
+    assertEquals(1, periodicInfos.size)
+    assertEquals(androidx.work.WorkInfo.State.ENQUEUED, periodicInfos.first().state)
+
+    val immediateQueued = com.example.workers.BackgroundWorkScheduler.triggerImmediateSync(context)
+    assertTrue("Immediate WorkManager sync should enqueue cleanly", immediateQueued)
+
+    val immediateInfos = workManager
+      .getWorkInfosForUniqueWork(com.example.workers.BackgroundWorkScheduler.IMMEDIATE_SYNC_WORK_NAME)
+      .get()
+    assertEquals(1, immediateInfos.size)
+    assertEquals(androidx.work.WorkInfo.State.ENQUEUED, immediateInfos.first().state)
+
+    com.example.workers.BackgroundSyncStatusStore.recordSuccess(context, cachedProductCount = 24)
+    val hydrated = com.example.workers.BackgroundSyncStatusStore.snapshotFlow.value
+    assertEquals(24, hydrated.cachedProductCount)
+    assertTrue(hydrated.formattedSummary().contains("24 catalog items"))
   }
 }

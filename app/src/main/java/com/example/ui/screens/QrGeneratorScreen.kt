@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -259,16 +261,19 @@ fun QrGeneratorScreen(
     }
   }
 
-  Box(
+  BoxWithConstraints(
     modifier = Modifier
       .fillMaxSize()
       .atmosphericBackdrop(),
     contentAlignment = Alignment.TopCenter,
   ) {
+    val qrPreviewSize = minOf(220.dp, (maxWidth - 96.dp).coerceAtLeast(150.dp))
+
     LazyColumn(
       modifier = Modifier
         .widthIn(max = 760.dp)
         .fillMaxSize()
+        .imePadding()
         .testTag("qr_generator_screen"),
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -286,7 +291,12 @@ fun QrGeneratorScreen(
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
           }
           Column(modifier = Modifier.weight(1f)) {
-            Text("QR Code Generator", style = MaterialTheme.typography.displayMedium)
+            Text(
+              text = "QR Code Generator",
+              style = MaterialTheme.typography.headlineMedium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
             Text(
               text = "Create and share scannable QR codes from text or URLs",
               style = MaterialTheme.typography.bodySmall,
@@ -300,7 +310,7 @@ fun QrGeneratorScreen(
         Surface(
           shape = RoundedCornerShape(18.dp),
           color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
           Column(
             modifier = Modifier
@@ -365,11 +375,12 @@ fun QrGeneratorScreen(
               supportingText = {
                 Row(
                   modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                   Text(
                     text = "Supports links, plain text, Wi-Fi strings & promo codes",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                   )
                   Text(
                     text = "${inputText.length}/500",
@@ -384,13 +395,19 @@ fun QrGeneratorScreen(
                 .testTag("qr_generator_input"),
             )
 
-            inputError?.let { err ->
-              Text(
-                text = err,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.testTag("qr_generator_error"),
-              )
+            AnimatedVisibility(
+              visible = inputError != null,
+              enter = fadeIn(),
+              exit = fadeOut(),
+            ) {
+              inputError?.let { err ->
+                Text(
+                  text = err,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error,
+                  modifier = Modifier.testTag("qr_generator_error"),
+                )
+              }
             }
 
             AnimatedButton(
@@ -445,7 +462,7 @@ fun QrGeneratorScreen(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                       .padding(14.dp)
-                      .size(220.dp)
+                      .size(qrPreviewSize)
                       .clip(RoundedCornerShape(8.dp))
                       .background(Color.White)
                       .testTag("qr_generator_qr_image"),
@@ -486,7 +503,8 @@ fun QrGeneratorScreen(
                       .weight(1f)
                       .height(48.dp)
                       .testTag("qr_generator_copy_button"),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                   ) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -508,11 +526,12 @@ fun QrGeneratorScreen(
                       .weight(1f)
                       .height(48.dp)
                       .testTag("qr_generator_export_gallery_button"),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                   ) {
                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Save to Gallery", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Save Image", maxLines = 1, overflow = TextOverflow.Ellipsis)
                   }
                 }
 

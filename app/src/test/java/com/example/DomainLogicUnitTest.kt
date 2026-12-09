@@ -368,4 +368,32 @@ class DomainLogicUnitTest {
     assertEquals(validAddress, ok.normalizedAddress)
     assertEquals(1_250_000L, ok.amountMicros)
   }
+
+  @Test
+  fun firestoreErrorHandlerSanitizesStructuredJsonAndAppPreferencesDefaultsNonIntrusiveAds() {
+    val prefs = com.example.data.model.AppPreferences()
+    assertFalse(prefs.autoRewardedAdOnScan)
+    assertFalse(prefs.autoOpenQrUrls)
+    assertTrue(prefs.scanBeepEnabled)
+
+    val structuredPermission = com.example.data.repository.FirestoreStructuredException(
+      """{"error":"PERMISSION_DENIED: Missing or insufficient permissions.","operationType":"write","path":"users/123"}""",
+    )
+    val cleanedPerm = com.example.data.repository.FirestoreErrorHandler.userFacingMessage(
+      structuredPermission,
+      "Fallback error",
+    )
+    assertFalse(cleanedPerm.contains("{"))
+    assertTrue(cleanedPerm.contains("permission", ignoreCase = true))
+
+    val structuredOffline = com.example.data.repository.FirestoreStructuredException(
+      """{"error":"UNAVAILABLE: Connection failed","operationType":"get","path":"users/123"}""",
+    )
+    val cleanedOffline = com.example.data.repository.FirestoreErrorHandler.userFacingMessage(
+      structuredOffline,
+      "Fallback error",
+    )
+    assertFalse(cleanedOffline.contains("{"))
+    assertTrue(cleanedOffline.contains("connection", ignoreCase = true))
+  }
 }

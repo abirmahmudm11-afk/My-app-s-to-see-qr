@@ -11,6 +11,6 @@ class ExampleInstrumentedTest {
   @Test
   fun useAppContext() {
     val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-    assertEquals("com.aistudio.scan2money.k7m4px", appContext.packageName)
+    assertEquals("com.scanqrj", appContext.packageName)
   }
 }

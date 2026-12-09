@@ -4,7 +4,7 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.android)
   alias(libs.plugins.kotlin.compose)
-  alias(libs.plugins.kotlin.serialization)
+  // alias(libs.plugins.kotlin.serialization) // Unused in source; commented to speed builds
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
@@ -16,7 +16,7 @@ android {
   buildToolsVersion = "36.0.0"
 
   defaultConfig {
-    applicationId = "com.aistudio.scan2money.k7m4px"
+    applicationId = "com.scanqrj"
     minSdk = 24
     targetSdk = 36
     versionCode = 1
@@ -46,7 +46,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -118,19 +119,21 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.coroutines.play.services)
-  implementation(libs.kotlinx.serialization.json)
+  // implementation(libs.kotlinx.serialization.json) // Unused; Moshi handles JSON serialization
   implementation(libs.logging.interceptor)
   implementation(libs.mlkit.barcode.scanning)
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   implementation(libs.play.services.ads)
   implementation(libs.retrofit)
+  implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.zxing.core)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.androidx.work.testing)
   testImplementation(libs.robolectric)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)

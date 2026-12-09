@@ -26,6 +26,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -54,18 +55,40 @@ class AdminRepository(
         permissions = listOf("USER_MANAGE", "PAYOUT_REVIEW", "RECEIPT_REVIEW", "CAMPAIGN_MANAGE", "CATALOG_VERIFY", "LEDGER_REVERSE"),
       )
     }
+    val path = "admins/${user.uid}"
     return try {
       val snap = db.collection("admins").document(user.uid).get().await()
       if (snap.exists()) snap.toObject(AdminRole::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = snap.id) else null
-    } catch (_: Exception) {
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      runCatching { FirestoreErrorHandler.handleFirestoreError(e, OperationType.GET, path, auth) }
       null
     }
   }
 
+  private fun closeWithStructuredError(
+    error: Throwable,
+    op: OperationType,
+    path: String,
+    closeBlock: (Throwable) -> Unit,
+  ) {
+    if (auth.currentUser == null) return
+    val wrapped = RuntimeException(
+      runCatching { FirestoreErrorHandler.handleFirestoreError(error, op, path, auth) }
+        .exceptionOrNull()?.message ?: error.message,
+      error,
+    )
+    closeBlock(wrapped)
+  }
+
   fun observeAllUsers(): Flow<List<UserProfile>> = callbackFlow {
+    if (auth.currentUser == null) {
+      trySend(emptyList()); close(); return@callbackFlow
+    }
     val reg = db.collection("users").addSnapshotListener { snap, error ->
       if (error != null) {
-        android.util.Log.w("AdminRepository", "observeAllUsers error: ${error.message}")
+        closeWithStructuredError(error, OperationType.LIST, "users") { close(it) }
         return@addSnapshotListener
       }
       val items = snap?.documents?.mapNotNull { it.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = it.id) }
@@ -76,8 +99,14 @@ class AdminRepository(
   }
 
   fun observeAllPayoutRequests(): Flow<List<PayoutRequest>> = callbackFlow {
+    if (auth.currentUser == null) {
+      trySend(emptyList()); close(); return@callbackFlow
+    }
     val reg = db.collection("payout_requests").addSnapshotListener { snap, error ->
-      if (error != null) return@addSnapshotListener
+      if (error != null) {
+        closeWithStructuredError(error, OperationType.LIST, "payout_requests") { close(it) }
+        return@addSnapshotListener
+      }
       val items = snap?.documents?.mapNotNull { it.toObject(PayoutRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = it.id) }
         ?.sortedByDescending { it.requestedAt?.seconds ?: 0L } ?: emptyList()
       trySend(items)
@@ -86,8 +115,14 @@ class AdminRepository(
   }
 
   fun observeAllWithdrawalRequests(): Flow<List<WithdrawalRequest>> = callbackFlow {
+    if (auth.currentUser == null) {
+      trySend(emptyList()); close(); return@callbackFlow
+    }
     val reg = db.collection("withdrawal_requests").addSnapshotListener { snap, error ->
-      if (error != null) return@addSnapshotListener
+      if (error != null) {
+        closeWithStructuredError(error, OperationType.LIST, "withdrawal_requests") { close(it) }
+        return@addSnapshotListener
+      }
       val items = snap?.documents?.mapNotNull { it.toObject(WithdrawalRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = it.id) }
         ?.sortedByDescending { it.requestedAt?.seconds ?: 0L } ?: emptyList()
       trySend(items)
@@ -96,8 +131,14 @@ class AdminRepository(
   }
 
   fun observeAllReceipts(): Flow<List<ReceiptSubmission>> = callbackFlow {
+    if (auth.currentUser == null) {
+      trySend(emptyList()); close(); return@callbackFlow
+    }
     val reg = db.collection("receipts").addSnapshotListener { snap, error ->
-      if (error != null) return@addSnapshotListener
+      if (error != null) {
+        closeWithStructuredError(error, OperationType.LIST, "receipts") { close(it) }
+        return@addSnapshotListener
+      }
       val items = snap?.documents?.mapNotNull { it.toObject(ReceiptSubmission::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = it.id) }
         ?.sortedByDescending { it.submittedAt?.seconds ?: 0L } ?: emptyList()
       trySend(items)
@@ -106,9 +147,15 @@ class AdminRepository(
   }
 
   fun observePendingReceipts(): Flow<List<ReceiptSubmission>> = callbackFlow {
+    if (auth.currentUser == null) {
+      trySend(emptyList()); close(); return@callbackFlow
+    }
     val reg = db.collection("receipts").whereEqualTo("reviewStatus", ReceiptReviewStatus.PENDING.name)
       .addSnapshotListener { snap, error ->
-        if (error != null) return@addSnapshotListener
+        if (error != null) {
+          closeWithStructuredError(error, OperationType.LIST, "receipts") { close(it) }
+          return@addSnapshotListener
+        }
         val items = snap?.documents?.mapNotNull { it.toObject(ReceiptSubmission::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = it.id) }
           ?.sortedByDescending { it.submittedAt?.seconds ?: 0L } ?: emptyList()
         trySend(items)
@@ -117,8 +164,14 @@ class AdminRepository(
   }
 
   fun observeAllCampaigns(): Flow<List<Campaign>> = callbackFlow {
+    if (auth.currentUser == null) {
+      trySend(emptyList()); close(); return@callbackFlow
+    }
     val reg = db.collection("campaigns").addSnapshotListener { snap, error ->
-      if (error != null) return@addSnapshotListener
+      if (error != null) {
+        closeWithStructuredError(error, OperationType.LIST, "campaigns") { close(it) }
+        return@addSnapshotListener
+      }
       val items = snap?.documents?.mapNotNull { it.toObject(Campaign::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = it.id) }
         ?.sortedByDescending { it.updatedAt?.seconds ?: 0L } ?: emptyList()
       trySend(items)
@@ -127,10 +180,16 @@ class AdminRepository(
   }
 
   fun observeUnverifiedCatalog(): Flow<List<CatalogProduct>> = callbackFlow {
+    if (auth.currentUser == null) {
+      trySend(emptyList()); close(); return@callbackFlow
+    }
     val reg = db.collection("products_catalog")
       .whereEqualTo("verificationStatus", VerificationStatus.USER_SUBMITTED_UNVERIFIED.name)
       .addSnapshotListener { snap, error ->
-        if (error != null) return@addSnapshotListener
+        if (error != null) {
+          closeWithStructuredError(error, OperationType.LIST, "products_catalog") { close(it) }
+          return@addSnapshotListener
+        }
         val items = snap?.documents?.mapNotNull { it.toObject(CatalogProduct::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = it.id) }
           ?: emptyList()
         trySend(items)
@@ -139,8 +198,14 @@ class AdminRepository(
   }
 
   fun observeDeletionRequests(): Flow<List<DeletionRequest>> = callbackFlow {
+    if (auth.currentUser == null) {
+      trySend(emptyList()); close(); return@callbackFlow
+    }
     val reg = db.collection("deletion_requests").addSnapshotListener { snap, error ->
-      if (error != null) return@addSnapshotListener
+      if (error != null) {
+        closeWithStructuredError(error, OperationType.LIST, "deletion_requests") { close(it) }
+        return@addSnapshotListener
+      }
       val items = snap?.documents?.mapNotNull { it.toObject(DeletionRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = it.id) }
         ?.sortedByDescending { it.requestedAt?.seconds ?: 0L } ?: emptyList()
       trySend(items)
@@ -149,8 +214,14 @@ class AdminRepository(
   }
 
   fun observeAuditLogs(): Flow<List<AuditLog>> = callbackFlow {
+    if (auth.currentUser == null) {
+      trySend(emptyList()); close(); return@callbackFlow
+    }
     val reg = db.collection("audit_logs").addSnapshotListener { snap, error ->
-      if (error != null) return@addSnapshotListener
+      if (error != null) {
+        closeWithStructuredError(error, OperationType.LIST, "audit_logs") { close(it) }
+        return@addSnapshotListener
+      }
       val items = snap?.documents?.mapNotNull { it.toObject(AuditLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = it.id) }
         ?.sortedByDescending { it.timestamp?.seconds ?: 0L } ?: emptyList()
       trySend(items)
@@ -159,16 +230,20 @@ class AdminRepository(
   }
 
   suspend fun fetchUserWalletSnapshot(userId: String): RewardWallet {
+    val path = "users/$userId/wallet/summary"
     return try {
       val snap = db.collection("users").document(userId).collection("wallet").document("summary").get().await()
       if (snap.exists()) snap.toObject(RewardWallet::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: RewardWallet(userId = userId)
       else RewardWallet(userId = userId)
-    } catch (_: Exception) {
-      RewardWallet(userId = userId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      FirestoreErrorHandler.handleFirestoreError(e, OperationType.GET, path, auth)
     }
   }
 
   suspend fun fetchUserTransactions(userId: String): List<RewardTransaction> {
+    val path = "users/$userId/transactions"
     return try {
       db.collection("users").document(userId).collection("transactions")
         .get()
@@ -178,8 +253,10 @@ class AdminRepository(
           doc.toObject(RewardTransaction::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = doc.id)
         }
         .sortedByDescending { it.createdAt?.seconds ?: 0L }
-    } catch (_: Exception) {
-      emptyList()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      FirestoreErrorHandler.handleFirestoreError(e, OperationType.LIST, path, auth)
     }
   }
 
@@ -285,6 +362,8 @@ class AdminRepository(
       )
 
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "payout_requests/${request.id}", auth)
     }
@@ -387,6 +466,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "withdrawal_requests/${request.id}", auth)
     }
@@ -428,6 +509,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "users/$targetUserId", auth)
     }
@@ -506,6 +589,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "users/$targetUserId/wallet", auth)
     }
@@ -596,6 +681,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "receipts/${receipt.id}", auth)
     }
@@ -639,6 +726,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "receipts/${receipt.id}", auth)
     }
@@ -690,6 +779,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.CREATE, "campaigns", auth)
     }
@@ -718,6 +809,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "campaigns/${campaign.id}", auth)
     }
@@ -731,7 +824,7 @@ class AdminRepository(
         db.collection("products_catalog").document(product.barcode),
         mapOf(
           "verificationStatus" to VerificationStatus.VERIFIED_MERCHANT.name,
-          "attributionText" to "Verified by SCAN2MONEY catalog steward",
+          "attributionText" to "Verified by Scan2Money catalog steward",
           "updatedAt" to FieldValue.serverTimestamp(),
         ),
       )
@@ -747,6 +840,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "products_catalog/${product.barcode}", auth)
     }
@@ -772,6 +867,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "deletion_requests/${request.id}", auth)
     }
@@ -841,6 +938,8 @@ class AdminRepository(
         ),
       )
       batch.commit().await()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "users/${tx.userId}/transactions", auth)
     }

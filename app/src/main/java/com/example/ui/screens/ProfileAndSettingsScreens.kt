@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +33,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
@@ -94,6 +96,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.ScanContext
@@ -104,6 +108,7 @@ import com.example.ui.components.AnimatedButton
 import com.example.ui.components.AnimatedIconButton
 import com.example.ui.components.AnimatedOutlinedButton
 import com.example.ui.components.AnimatedTextButton
+import com.example.ui.components.MotionStaggeredEntrance
 import com.example.ui.components.SlidingSegmentedPillBar
 import com.example.ui.components.VerificationLabel
 import com.example.ui.components.atmosphericBackdrop
@@ -114,6 +119,8 @@ import com.example.ui.components.sharedProductBounds
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.TabularDataStyle
 import com.example.ui.viewmodel.MainUiState
+import com.example.workers.BackgroundSyncStatusStore
+import com.example.workers.BackgroundWorkScheduler
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -156,6 +163,7 @@ fun ProfileScreen(
   var showReminderTimePicker by remember { mutableStateOf(false) }
   val reminderHour = uiState.preferences.dailyReminderHour
   val reminderMinute = uiState.preferences.dailyReminderMinute
+  val backgroundSyncSnapshot by BackgroundSyncStatusStore.snapshotFlow.collectAsStateWithLifecycle()
 
   val notificationPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestPermission(),
@@ -176,7 +184,8 @@ fun ProfileScreen(
     LazyColumn(
       modifier = Modifier
         .widthIn(max = 860.dp)
-        .fillMaxSize(),
+        .fillMaxSize()
+        .imePadding(),
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -186,11 +195,12 @@ fun ProfileScreen(
 
       // Account Identity Deck
       item {
-        Surface(
-          shape = RoundedCornerShape(22.dp),
-          color = Color.Transparent,
-          border = BorderStroke(1.dp, extended.heroBorderBrush),
-        ) {
+        MotionStaggeredEntrance(index = 0) {
+          Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, extended.heroBorderBrush),
+          ) {
           Column(
             modifier = Modifier
               .fillMaxWidth()
@@ -272,6 +282,7 @@ fun ProfileScreen(
             }
           }
         }
+        }
       }
 
       if (uiState.adminRole != null) {
@@ -279,9 +290,9 @@ fun ProfileScreen(
           Surface(
             modifier = Modifier
               .fillMaxWidth()
-              .clip(RoundedCornerShape(14.dp))
+              .clip(RoundedCornerShape(16.dp))
               .bounceClickable(onClick = onOpenAdmin),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
           ) {
@@ -306,7 +317,7 @@ fun ProfileScreen(
               SettingsRowItem(
                 icon = Icons.Rounded.History,
                 title = "Scan History",
-                subtitle = "${uiState.recentScans.size} Room & cloud barcode records",
+                subtitle = "${uiState.recentScans.size} on-device & cloud barcode records",
               )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
@@ -623,6 +634,57 @@ fun ProfileScreen(
                 }
               }
             }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !backgroundSyncSnapshot.isSyncing) {
+                  val queued = BackgroundWorkScheduler.triggerImmediateSync(context)
+                  onShowMessage(
+                    if (queued) {
+                      "Background catalog & reminder sync queued."
+                    } else {
+                      "Unable to queue background sync."
+                    },
+                  )
+                }
+                .padding(horizontal = 14.dp, vertical = 13.dp)
+                .testTag("profile_background_sync_row"),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
+                if (backgroundSyncSnapshot.isSyncing) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.padding(8.dp).size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                } else {
+                  Icon(
+                    Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(8.dp).size(18.dp),
+                  )
+                }
+              }
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Background Catalog & Reminder Sync", style = MaterialTheme.typography.titleMedium)
+                Text(
+                  text = backgroundSyncSnapshot.formattedSummary(),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Text(
+                text = if (backgroundSyncSnapshot.isSyncing) "Syncing" else "Sync Now",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary,
+              )
+            }
           }
         }
       }
@@ -701,7 +763,9 @@ fun ProfileScreen(
       title = { Text("Choose Daily Reminder Time") },
       text = {
         Box(
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
           contentAlignment = Alignment.Center,
         ) {
           TimePicker(state = timePickerState)
@@ -742,8 +806,20 @@ private fun ProfileStatCell(
     shape = RoundedCornerShape(10.dp),
   ) {
     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-      Text(value, style = TabularDataStyle.copy(fontWeight = FontWeight.Bold), color = accent)
-      Text(label, style = MaterialTheme.typography.labelSmall, color = extended.heroSecondaryText)
+      Text(
+        text = value,
+        style = TabularDataStyle.copy(fontWeight = FontWeight.Bold),
+        color = accent,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = extended.heroSecondaryText,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
     }
   }
 }
@@ -944,11 +1020,18 @@ fun ScanHistoryScreen(
               }
             }
             Column {
-              Text("Scan History", style = MaterialTheme.typography.displayMedium)
+              Text(
+                text = "Scan History",
+                style = MaterialTheme.typography.displayMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
               Text(
                 text = "Search by keyword or filter by date",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             }
           }
@@ -1161,7 +1244,7 @@ fun ScanHistoryScreen(
                   )
                   Text(
                     text = if (uiState.recentScans.isEmpty()) {
-                      "Scanned barcodes and QR codes are saved locally in Room with their timestamp and product metadata."
+                      "Scanned barcodes and QR codes are saved locally on your device with their timestamp and product metadata."
                     } else {
                       "Try adjusting your search keyword, category tab, or date range."
                     },
@@ -1277,7 +1360,7 @@ fun ScanHistoryScreen(
       onDismissRequest = { showClearDialog = false },
       title = { Text("Clear Local Scan History?") },
       text = {
-        Text("This removes all saved barcode entries from your device's Room database.")
+        Text("This removes all saved barcode entries stored locally on your device.")
       },
       confirmButton = {
         AnimatedButton(
@@ -1383,12 +1466,15 @@ private fun ScanHistoryItemCard(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
             )
           }
           Text(
             text = "Scanned ${formatDetailedTimestamp(scan.scannedAt, scan.localTimestampMs)}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
 
@@ -1465,7 +1551,8 @@ private fun ScanHistoryItemCard(
               ),
             )
           },
-          shape = RoundedCornerShape(8.dp),
+          modifier = Modifier.height(44.dp),
+          shape = RoundedCornerShape(10.dp),
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         ) {
           Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1596,9 +1683,9 @@ fun CountryLanguageScreen(
           Row(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
               Text("${market.countryName} (${market.countryCode})", style = MaterialTheme.typography.titleMedium)
               Text("${market.currencyCode} · ${market.languageLabel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -1658,7 +1745,7 @@ fun PrivacySettingsScreen(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-              text = "• Account & Wallet Sync: Google Sign-In email and Firebase UID are stored in Cloud Firestore to protect your points, ad earnings share, and withdrawal ledger.",
+              text = "• Account & Wallet Sync: Google Sign-In email and Firebase user ID are stored securely in your cloud account to protect your points, ad earnings share, and withdrawal ledger.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1708,7 +1795,7 @@ fun PrivacySettingsScreen(
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Request Account Deletion", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
             Text(
-              text = "Submits an auditable deletion request for your Firestore user profile and marks your account as DELETION_REQUESTED.",
+              text = "Submits an auditable deletion request for your cloud profile and marks your account as DELETION_REQUESTED.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1722,12 +1809,14 @@ fun PrivacySettingsScreen(
               onClick = { onRequestDeletion(reason) },
               enabled = uiState.firebaseUser != null,
               colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp),
             ) {
               Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(8.dp))
-              Text(if (uiState.firebaseUser == null) "Sign In Required" else "Submit Deletion Request")
+              Text(if (uiState.firebaseUser == null) "Sign In Required" else "Submit Deletion Request", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
           }
         }

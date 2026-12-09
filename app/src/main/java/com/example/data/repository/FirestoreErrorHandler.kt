@@ -54,4 +54,33 @@ object FirestoreErrorHandler {
     Log.e("FirestoreErrorHandler", "Firestore Error: $jsonString")
     throw FirestoreStructuredException(jsonString, error)
   }
+
+  fun userFacingMessage(error: Throwable, fallback: String): String {
+    val root = (error as? FirestoreStructuredException)?.cause ?: error
+    val extractedError = runCatching {
+      val msg = error.message.orEmpty().trim()
+      if (msg.startsWith("{")) {
+        JSONObject(msg).optString("error").ifBlank { msg }
+      } else {
+        msg
+      }
+    }.getOrElse { error.message.orEmpty() }
+
+    val lower = "${root.message.orEmpty()} $extractedError".lowercase()
+    return when {
+      lower.contains("permission_denied") || lower.contains("missing or insufficient permissions") ->
+        "Action blocked by permissions. Make sure you are signed in with the right account."
+      lower.contains("unauthenticated") ->
+        "Please sign in with Google to save cloud changes."
+      lower.contains("unavailable") || lower.contains("deadline_exceeded") || lower.contains("offline") || lower.contains("network") ->
+        "Cloud sync is temporarily unreachable. Check your internet connection and try again."
+      lower.contains("already_exists") ->
+        "This record has already been submitted."
+      extractedError.isNotBlank() && !extractedError.trimStart().startsWith("{") ->
+        extractedError.substringAfter(": ").takeIf {
+          extractedError.startsWith("PERMISSION_DENIED:") || extractedError.startsWith("FAILED_PRECONDITION:")
+        }?.ifBlank { fallback } ?: extractedError
+      else -> fallback
+    }
+  }
 }

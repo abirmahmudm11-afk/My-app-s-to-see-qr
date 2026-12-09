@@ -181,11 +181,18 @@ abstract class LocalCacheDatabase : RoomDatabase() {
   abstract fun scanHistoryDao(): ScanHistoryDao
 
   companion object {
+    @Volatile
+    private var instance: LocalCacheDatabase? = null
+
     fun build(context: Context): LocalCacheDatabase =
-      Room.databaseBuilder(
-        context.applicationContext,
-        LocalCacheDatabase::class.java,
-        "scan2money_cache.db",
-      ).fallbackToDestructiveMigration(dropAllTables = true).build()
+      instance ?: synchronized(this) {
+        instance ?: Room.databaseBuilder(
+          context.applicationContext,
+          LocalCacheDatabase::class.java,
+          "scan2money_cache.db",
+        ).fallbackToDestructiveMigration(dropAllTables = true)
+          .build()
+          .also { instance = it }
+      }
   }
 }

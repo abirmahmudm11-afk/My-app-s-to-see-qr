@@ -41,9 +41,9 @@ class AppContainer(context: Context) {
   internal val localDatabase = LocalCacheDatabase.build(appContext)
 
   private val okHttpClient = OkHttpClient.Builder()
-    .connectTimeout(6, TimeUnit.SECONDS)
-    .readTimeout(8, TimeUnit.SECONDS)
-    .writeTimeout(8, TimeUnit.SECONDS)
+    .connectTimeout(10, TimeUnit.SECONDS)
+    .readTimeout(12, TimeUnit.SECONDS)
+    .writeTimeout(12, TimeUnit.SECONDS)
     .addInterceptor { chain ->
       val req = chain.request().newBuilder()
         .header("User-Agent", "SCAN2MONEY-Android/1.0 (contact@scan2money.app)")

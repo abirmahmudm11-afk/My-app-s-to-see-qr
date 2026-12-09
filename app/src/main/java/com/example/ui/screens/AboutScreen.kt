@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
@@ -102,9 +104,9 @@ fun AboutScreen(
       item {
         Surface(
           modifier = Modifier.testTag("about_version_card"),
-          shape = RoundedCornerShape(16.dp),
+          shape = RoundedCornerShape(18.dp),
           color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
           Column(
             modifier = Modifier
@@ -194,9 +196,9 @@ fun AboutScreen(
       // Privacy Policy & Legal Links
       item {
         Surface(
-          shape = RoundedCornerShape(14.dp),
+          shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
           Column {
             AboutActionRow(
@@ -229,9 +231,9 @@ fun AboutScreen(
       // Contact Support Card
       item {
         Surface(
-          shape = RoundedCornerShape(14.dp),
+          shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
           Column(
             modifier = Modifier
@@ -275,7 +277,11 @@ fun AboutScreen(
                 Text(
                   text = supportEmail,
                   style = TabularDataStyle.copy(fontWeight = FontWeight.Medium),
-                  modifier = Modifier.testTag("about_support_email_text"),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("about_support_email_text"),
                 )
               }
             }
@@ -286,16 +292,15 @@ fun AboutScreen(
             ) {
               AnimatedButton(
                 onClick = {
-                  val mailUri = Uri.parse(
-                    "mailto:$supportEmail?subject=${Uri.encode("Scan2Money Support (v${BuildConfig.VERSION_NAME})")}",
-                  )
+                  val mailUri = "mailto:$supportEmail?subject=${Uri.encode("Scan2Money Support (v${BuildConfig.VERSION_NAME})")}".toUri()
                   val intent = Intent(Intent.ACTION_SENDTO, mailUri)
                   runCatching { context.startActivity(intent) }
                     .onFailure {
                       onShowMessage("No email app found. Copy $supportEmail to contact support.")
                     }
                 },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
                 modifier = Modifier
                   .weight(1f)
                   .height(48.dp)
@@ -303,7 +308,7 @@ fun AboutScreen(
               ) {
                 Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Email Support")
+                Text("Email Support", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
 
               AnimatedOutlinedButton(
@@ -312,14 +317,15 @@ fun AboutScreen(
                   clipboard?.setPrimaryClip(ClipData.newPlainText("Support Email", supportEmail))
                   onShowMessage("Copied $supportEmail")
                 },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp),
                 modifier = Modifier
                   .height(48.dp)
                   .testTag("about_copy_support_button"),
               ) {
                 Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy support email", modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Copy")
+                Text("Copy", maxLines = 1)
               }
             }
           }

@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -12,20 +15,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
@@ -59,6 +67,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.PayoutMethod
@@ -157,7 +167,8 @@ fun RewardsScreen(
     LazyColumn(
       modifier = Modifier
         .widthIn(max = 860.dp)
-        .fillMaxSize(),
+        .fillMaxSize()
+        .imePadding(),
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -262,56 +273,23 @@ fun RewardsScreen(
 
       item { SectionHeader("Redeem Vouchers") }
       if (isWide) {
-        items(vouchers.chunked(2)) { pair ->
+        items(vouchers.chunked(2), key = { row -> row.joinToString("_") { it.first } }) { pair ->
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             pair.forEach { (title, cost, subtitle) ->
-              val hasBalance = uiState.wallet.availablePoints >= cost
-              Surface(
+              VoucherRewardCard(
+                title = title,
+                cost = cost,
+                subtitle = subtitle,
+                availablePoints = uiState.wallet.availablePoints,
+                isSignedIn = isSignedIn,
+                onClick = {
+                  if (!isSignedIn) onSignInRequested() else onRedeemVoucher(cost, title)
+                },
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-              ) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                  Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                  ) {
-                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp)) {
-                      Icon(
-                        Icons.Rounded.CardGiftcard,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(9.dp).size(20.dp),
-                      )
-                    }
-                    Column {
-                      Text(title, style = MaterialTheme.typography.titleMedium)
-                      Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                  }
-                  Spacer(Modifier.width(8.dp))
-                  AnimatedButton(
-                    onClick = {
-                      if (!isSignedIn) onSignInRequested() else onRedeemVoucher(cost, title)
-                    },
-                    enabled = !isSignedIn || hasBalance,
-                    shape = RoundedCornerShape(8.dp),
-                  ) {
-                    Text(if (!isSignedIn) "Sign In" else "$cost PTS")
-                  }
-                }
-              }
+              )
             }
             if (pair.size == 1) {
               Spacer(Modifier.weight(1f))
@@ -319,51 +297,18 @@ fun RewardsScreen(
           }
         }
       } else {
-        items(vouchers.size) { index ->
-          val (title, cost, subtitle) = vouchers[index]
-          val hasBalance = uiState.wallet.availablePoints >= cost
-          Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-          ) {
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-              ) {
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp)) {
-                  Icon(
-                    Icons.Rounded.CardGiftcard,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(9.dp).size(20.dp),
-                  )
-                }
-                Column {
-                  Text(title, style = MaterialTheme.typography.titleMedium)
-                  Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-              }
-              Spacer(Modifier.width(8.dp))
-              AnimatedButton(
-                onClick = {
-                  if (!isSignedIn) onSignInRequested() else onRedeemVoucher(cost, title)
-                },
-                enabled = !isSignedIn || hasBalance,
-                shape = RoundedCornerShape(8.dp),
-              ) {
-                Text(if (!isSignedIn) "Sign In" else "$cost PTS")
-              }
-            }
-          }
+        items(vouchers, key = { it.first }) { (title, cost, subtitle) ->
+          VoucherRewardCard(
+            title = title,
+            cost = cost,
+            subtitle = subtitle,
+            availablePoints = uiState.wallet.availablePoints,
+            isSignedIn = isSignedIn,
+            onClick = {
+              if (!isSignedIn) onSignInRequested() else onRedeemVoucher(cost, title)
+            },
+            modifier = Modifier.fillMaxWidth(),
+          )
         }
       }
 
@@ -392,10 +337,16 @@ fun RewardsScreen(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Text("${req.rewardTitle} (${req.pointsAmount} PTS)", style = MaterialTheme.typography.titleMedium)
+                Text(
+                  text = "${req.rewardTitle} (${req.pointsAmount} PTS)",
+                  style = MaterialTheme.typography.titleMedium,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
                 Surface(color = bg, shape = RoundedCornerShape(6.dp)) {
                   Text(
                     text = pStatus.name,
@@ -437,10 +388,16 @@ fun RewardsScreen(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Text(receipt.storeName, style = MaterialTheme.typography.titleMedium)
+                Text(
+                  text = receipt.storeName,
+                  style = MaterialTheme.typography.titleMedium,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
                 ReceiptStatusBadge(statusRaw = receipt.reviewStatus)
               }
               Text(
@@ -500,17 +457,28 @@ fun RewardsScreen(
       },
       title = { Text("Request Reward Payout") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
           Text(
             text = "Available: ${uiState.wallet.availablePoints} PTS · Minimum: 100 PTS",
             style = TabularDataStyle,
           )
           val methods = PayoutMethod.entries
           SlidingSegmentedPillBar(
-            options = methods.map { it.label.substringBefore(" ") },
+            options = methods.map { method ->
+              when (method) {
+                PayoutMethod.PAYPAL_SANDBOX -> "PayPal"
+                PayoutMethod.GIFT_VOUCHER -> "Voucher"
+                PayoutMethod.BANK_SANDBOX -> "Bank"
+              }
+            },
             selectedIndex = methods.indexOf(selectedMethod).coerceAtLeast(0),
             onSelect = { idx -> selectedMethod = methods[idx] },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("payout_dialog_method_bar"),
           )
           OutlinedTextField(
             value = payoutPointsInput,
@@ -585,6 +553,76 @@ fun RewardsScreen(
 }
 
 @Composable
+private fun VoucherRewardCard(
+  title: String,
+  cost: Long,
+  subtitle: String,
+  availablePoints: Long,
+  isSignedIn: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val hasBalance = availablePoints >= cost
+  Surface(
+    modifier = modifier,
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(10.dp),
+      ) {
+        Icon(
+          Icons.Rounded.CardGiftcard,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.padding(9.dp).size(20.dp),
+        )
+      }
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleMedium,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      AnimatedButton(
+        onClick = onClick,
+        enabled = !isSignedIn || hasBalance,
+        modifier = Modifier.height(46.dp),
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+      ) {
+        Text(
+          text = if (!isSignedIn) "Sign In" else "$cost PTS",
+          maxLines = 1,
+          softWrap = false,
+        )
+      }
+    }
+  }
+}
+
+@Composable
 private fun RewardsWalletDeckCard(
   availablePoints: Long,
   pendingPoints: Long,
@@ -601,105 +639,193 @@ private fun RewardsWalletDeckCard(
     color = Color.Transparent,
     border = BorderStroke(1.dp, extended.heroBorderBrush),
   ) {
-    Column(
+    BoxWithConstraints(
       modifier = Modifier
         .fillMaxWidth()
-        .background(extended.heroBrush)
-        .padding(20.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
+        .background(extended.heroBrush),
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top,
-      ) {
-        Column {
-          Text("AVAILABLE BALANCE", style = MaterialTheme.typography.labelSmall, color = extended.heroSecondaryText)
-          Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("$availablePoints", style = TabularFigureLargeStyle, color = extended.heroPrimaryText)
-            Text("PTS", style = MaterialTheme.typography.titleMedium, color = extended.heroPositiveAccent, modifier = Modifier.padding(bottom = 5.dp))
-          }
-        }
-        Column(horizontalAlignment = Alignment.End) {
-          Text("$pendingPoints PTS", style = TabularDataStyle.copy(fontWeight = FontWeight.Bold), color = extended.heroWarningAccent)
-          Text("Pending review", style = MaterialTheme.typography.labelSmall, color = extended.heroSecondaryText)
-        }
-      }
+      val isCompactCard = maxWidth < 330.dp
+      val stackActions = maxWidth < 320.dp
+      val chipPadding = if (isCompactCard) 8.dp else 11.dp
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(if (isCompactCard) 16.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        Surface(
-          modifier = Modifier.weight(1f),
-          color = extended.heroChipBg,
-          border = BorderStroke(0.75.dp, extended.heroChipBorder),
-          shape = RoundedCornerShape(12.dp),
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.Top,
         ) {
-          Column(Modifier.padding(11.dp)) {
-            Text(
-              text = "$totalEarnedPoints PTS",
-              style = TabularDataStyle.copy(fontWeight = FontWeight.Bold),
-              color = extended.heroPositiveAccent,
-              modifier = Modifier.testTag("wallet_total_earned_points"),
-            )
-            Text("Total earned", style = MaterialTheme.typography.labelSmall, color = extended.heroSecondaryText)
+          Column(modifier = Modifier.weight(1f)) {
+            Text("AVAILABLE BALANCE", style = MaterialTheme.typography.labelSmall, color = extended.heroSecondaryText)
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              Text("$availablePoints", style = TabularFigureLargeStyle, color = extended.heroPrimaryText)
+              Text("PTS", style = MaterialTheme.typography.titleMedium, color = extended.heroPositiveAccent, modifier = Modifier.padding(bottom = 5.dp))
+            }
+          }
+          Column(horizontalAlignment = Alignment.End) {
+            Text("$pendingPoints PTS", style = TabularDataStyle.copy(fontWeight = FontWeight.Bold), color = extended.heroWarningAccent)
+            Text("Pending review", style = MaterialTheme.typography.labelSmall, color = extended.heroSecondaryText)
           }
         }
-        Surface(
-          modifier = Modifier.weight(1f),
-          color = extended.heroChipBg,
-          border = BorderStroke(0.75.dp, extended.heroChipBorder),
-          shape = RoundedCornerShape(12.dp),
-        ) {
-          Column(Modifier.padding(11.dp)) {
-            Text("$redeemedPoints PTS", style = TabularDataStyle.copy(fontWeight = FontWeight.Bold), color = extended.heroPrimaryText)
-            Text("Redeemed", style = MaterialTheme.typography.labelSmall, color = extended.heroSecondaryText)
-          }
-        }
-        Surface(
-          modifier = Modifier.weight(1f),
-          color = extended.heroChipBg,
-          border = BorderStroke(0.75.dp, extended.heroChipBorder),
-          shape = RoundedCornerShape(12.dp),
-        ) {
-          Column(Modifier.padding(11.dp)) {
-            Text("100 PTS", style = TabularDataStyle.copy(fontWeight = FontWeight.Bold), color = extended.heroPrimaryText)
-            Text(minCashoutLabel, style = MaterialTheme.typography.labelSmall, color = extended.heroSecondaryText)
-          }
-        }
-      }
 
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        AnimatedButton(
-          onClick = onSubmitReceipt,
-          modifier = Modifier
-            .weight(1f)
-            .height(50.dp)
-            .testTag("rewards_log_receipt_button"),
-          shape = RoundedCornerShape(12.dp),
-          colors = ButtonDefaults.buttonColors(containerColor = extended.heroCtaBg, contentColor = extended.heroCtaFg),
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(if (isCompactCard) 6.dp else 8.dp),
         ) {
-          Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("Log Receipt", fontWeight = FontWeight.Bold)
+          Surface(
+            modifier = Modifier.weight(1f),
+            color = extended.heroChipBg,
+            border = BorderStroke(0.75.dp, extended.heroChipBorder),
+            shape = RoundedCornerShape(12.dp),
+          ) {
+            Column(Modifier.padding(chipPadding)) {
+              Text(
+                text = "$totalEarnedPoints PTS",
+                style = TabularDataStyle.copy(fontWeight = FontWeight.Bold),
+                color = extended.heroPositiveAccent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("wallet_total_earned_points"),
+              )
+              Text(
+                text = "Total earned",
+                style = MaterialTheme.typography.labelSmall,
+                color = extended.heroSecondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+          Surface(
+            modifier = Modifier.weight(1f),
+            color = extended.heroChipBg,
+            border = BorderStroke(0.75.dp, extended.heroChipBorder),
+            shape = RoundedCornerShape(12.dp),
+          ) {
+            Column(Modifier.padding(chipPadding)) {
+              Text(
+                text = "$redeemedPoints PTS",
+                style = TabularDataStyle.copy(fontWeight = FontWeight.Bold),
+                color = extended.heroPrimaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = "Redeemed",
+                style = MaterialTheme.typography.labelSmall,
+                color = extended.heroSecondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+          Surface(
+            modifier = Modifier.weight(1f),
+            color = extended.heroChipBg,
+            border = BorderStroke(0.75.dp, extended.heroChipBorder),
+            shape = RoundedCornerShape(12.dp),
+          ) {
+            Column(Modifier.padding(chipPadding)) {
+              Text(
+                text = "100 PTS",
+                style = TabularDataStyle.copy(fontWeight = FontWeight.Bold),
+                color = extended.heroPrimaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = minCashoutLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = extended.heroSecondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
         }
-        AnimatedOutlinedButton(
-          onClick = onRequestPayoutClick,
-          modifier = Modifier
-            .weight(1f)
-            .height(50.dp)
-            .testTag("rewards_request_payout_button"),
-          shape = RoundedCornerShape(12.dp),
-          border = BorderStroke(1.dp, extended.heroSecondaryBtnBorder),
-          colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = extended.heroSecondaryBtnBg,
-            contentColor = extended.heroSecondaryBtnFg,
-          ),
-        ) {
-          Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = extended.heroSecondaryBtnFg, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text(if (isSignedIn) "Request Payout" else "Sign In", color = extended.heroSecondaryBtnFg)
+
+        if (stackActions) {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AnimatedButton(
+              onClick = onSubmitReceipt,
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("rewards_log_receipt_button"),
+              shape = RoundedCornerShape(12.dp),
+              colors = ButtonDefaults.buttonColors(containerColor = extended.heroCtaBg, contentColor = extended.heroCtaFg),
+            ) {
+              Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(6.dp))
+              Text("Log Receipt", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            AnimatedOutlinedButton(
+              onClick = onRequestPayoutClick,
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("rewards_request_payout_button"),
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.dp, extended.heroSecondaryBtnBorder),
+              colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = extended.heroSecondaryBtnBg,
+                contentColor = extended.heroSecondaryBtnFg,
+              ),
+            ) {
+              Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = extended.heroSecondaryBtnFg, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(6.dp))
+              Text(
+                text = if (isSignedIn) "Request Payout" else "Sign In",
+                color = extended.heroSecondaryBtnFg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        } else {
+          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AnimatedButton(
+              onClick = onSubmitReceipt,
+              modifier = Modifier
+                .weight(1f)
+                .height(50.dp)
+                .testTag("rewards_log_receipt_button"),
+              shape = RoundedCornerShape(12.dp),
+              colors = ButtonDefaults.buttonColors(containerColor = extended.heroCtaBg, contentColor = extended.heroCtaFg),
+              contentPadding = PaddingValues(horizontal = 10.dp),
+            ) {
+              Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(6.dp))
+              Text("Log Receipt", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            AnimatedOutlinedButton(
+              onClick = onRequestPayoutClick,
+              modifier = Modifier
+                .weight(1f)
+                .height(50.dp)
+                .testTag("rewards_request_payout_button"),
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.dp, extended.heroSecondaryBtnBorder),
+              colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = extended.heroSecondaryBtnBg,
+                contentColor = extended.heroSecondaryBtnFg,
+              ),
+              contentPadding = PaddingValues(horizontal = 10.dp),
+            ) {
+              Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = extended.heroSecondaryBtnFg, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(6.dp))
+              Text(
+                text = if (isSignedIn) "Request Payout" else "Sign In",
+                color = extended.heroSecondaryBtnFg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
         }
       }
     }
@@ -781,77 +907,104 @@ private fun RewardTierProgressGauge(
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
   ) {
-    Row(
+    @OptIn(ExperimentalLayoutApi::class)
+    BoxWithConstraints(
       modifier = Modifier
         .fillMaxWidth()
         .padding(16.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      Box(
-        modifier = Modifier.size(104.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-          val strokePx = 10.dp.toPx()
-          val inset = strokePx / 2f
-          val arcSize = Size(size.width - strokePx, size.height - strokePx)
-          val startAngle = 135f
-          val totalSweep = 270f
+      val stackVertically = maxWidth < 340.dp
+      val gaugeBlock: @Composable () -> Unit = {
+        Box(
+          modifier = Modifier.size(104.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 10.dp.toPx()
+            val inset = strokePx / 2f
+            val arcSize = Size(size.width - strokePx, size.height - strokePx)
+            val startAngle = 135f
+            val totalSweep = 270f
 
-          drawArc(
-            color = trackColor,
-            startAngle = startAngle,
-            sweepAngle = totalSweep,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = arcSize,
-            style = Stroke(width = strokePx, cap = StrokeCap.Round),
-          )
+            drawArc(
+              color = trackColor,
+              startAngle = startAngle,
+              sweepAngle = totalSweep,
+              useCenter = false,
+              topLeft = Offset(inset, inset),
+              size = arcSize,
+              style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
 
-          drawArc(
-            color = arcColor,
-            startAngle = startAngle,
-            sweepAngle = totalSweep * animatedProgress.coerceAtLeast(0.03f),
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = arcSize,
-            style = Stroke(width = strokePx, cap = StrokeCap.Round),
-          )
-        }
+            drawArc(
+              color = arcColor,
+              startAngle = startAngle,
+              sweepAngle = totalSweep * animatedProgress.coerceAtLeast(0.03f),
+              useCenter = false,
+              topLeft = Offset(inset, inset),
+              size = arcSize,
+              style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+          }
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(percentLabel, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-          Text(
-            text = "${availablePoints}p",
-            style = TabularDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(percentLabel, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+            Text(
+              text = "${availablePoints}p",
+              style = TabularDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
         }
       }
 
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(nextTier.title, style = MaterialTheme.typography.titleLarge)
-        Text(
-          text = if (remaining == 0L) "Threshold reached · Ready to redeem" else "$remaining PTS to ${nextTier.thresholdPts} PTS goal",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          tiers.forEach { tier ->
-            val reached = availablePoints >= tier.thresholdPts
-            Surface(
-              color = if (reached) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceVariant,
-              shape = RoundedCornerShape(6.dp),
-            ) {
-              Text(
-                text = "${tier.thresholdPts}",
-                style = TabularDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-                color = if (reached) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-              )
+      val detailsBlock: @Composable (Modifier) -> Unit = { colModifier ->
+        Column(modifier = colModifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(nextTier.title, style = MaterialTheme.typography.titleLarge)
+          Text(
+            text = if (remaining == 0L) "Threshold reached · Ready to redeem" else "$remaining PTS to ${nextTier.thresholdPts} PTS goal",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            tiers.forEach { tier ->
+              val reached = availablePoints >= tier.thresholdPts
+              Surface(
+                color = if (reached) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(6.dp),
+              ) {
+                Text(
+                  text = "${tier.thresholdPts}",
+                  style = TabularDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+                  color = if (reached) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+              }
             }
           }
+        }
+      }
+
+      if (stackVertically) {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          gaugeBlock()
+          detailsBlock(Modifier.fillMaxWidth())
+        }
+      } else {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+          gaugeBlock()
+          detailsBlock(Modifier.weight(1f))
         }
       }
     }
@@ -1051,12 +1204,18 @@ fun ReceiptSubmissionScreen(
               }
             }
 
-            formError?.let { err ->
-              Text(
-                text = err,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-              )
+            AnimatedVisibility(
+              visible = formError != null,
+              enter = fadeIn(),
+              exit = fadeOut(),
+            ) {
+              formError?.let { err ->
+                Text(
+                  text = err,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error,
+                )
+              }
             }
 
             AnimatedButton(
@@ -1118,6 +1277,7 @@ fun TransactionDetailScreen(
       modifier = Modifier
         .widthIn(max = 860.dp)
         .fillMaxSize()
+        .verticalScroll(rememberScrollState())
         .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -1159,8 +1319,24 @@ fun TransactionDetailScreen(
 
 @Composable
 private fun LedgerLine(label: String, value: String) {
-  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-    Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(value, style = TabularDataStyle)
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.Top,
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.padding(end = 12.dp),
+    )
+    Text(
+      text = value,
+      style = TabularDataStyle,
+      textAlign = TextAlign.End,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
   }
 }

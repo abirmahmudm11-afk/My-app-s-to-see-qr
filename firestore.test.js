@@ -786,5 +786,75 @@ test("Binance USDT BEP-20 withdrawals enforce $1.00 minimum, BEP-20 address form
   );
 });
 
+test("Catalog preloadLiveCatalog filter & international product offers query alignment", async () => {
+  const now = new Date(Date.now() - 1000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("products_catalog").doc("3017620422003").set({
+      barcode: "3017620422003",
+      name: "Nutella",
+      brand: "Ferrero",
+      category: "Spreads",
+      description: "Hazelnut spread",
+      imageUrl: "",
+      manufacturer: "Ferrero",
+      countryOfOrigin: "IT",
+      dataProvider: "Open Food Facts",
+      attributionText: "ODbL",
+      verificationStatus: "OPEN_FOOD_FACTS",
+      submittedBy: BOB_UID,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("products_catalog").doc("8888888888888").set({
+      barcode: "8888888888888",
+      name: "Bob Unverified",
+      brand: "Local",
+      category: "Snacks",
+      description: "Unverified",
+      imageUrl: "",
+      manufacturer: "",
+      countryOfOrigin: "",
+      dataProvider: "Community",
+      attributionText: "User",
+      verificationStatus: "USER_SUBMITTED_UNVERIFIED",
+      submittedBy: BOB_UID,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("products_catalog").doc("3017620422003").collection("offers").doc("offer_in").set({
+      barcode: "3017620422003",
+      storeName: "SuperMart India",
+      price: 399,
+      currencyCode: "INR",
+      countryCode: "IN",
+      availabilityStatus: "IN_STOCK",
+      verified: false,
+      offerUrl: "",
+      submittedBy: BOB_UID,
+      lastVerifiedAt: now,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  // Unfiltered catalog list fails when another user's unverified doc exists
+  await assertFails(aliceDb.collection("products_catalog").limit(20).get());
+  // Filtered preloadLiveCatalog query succeeds
+  await assertSucceeds(
+    aliceDb.collection("products_catalog")
+      .where("verificationStatus", "in", ["VERIFIED_MERCHANT", "LICENSED_PROVIDER", "OPEN_FOOD_FACTS"])
+      .limit(20)
+      .get()
+  );
+  // International offers query (e.g. IN or GLOBAL) succeeds for any signed-in user
+  await assertSucceeds(
+    aliceDb.collection("products_catalog").doc("3017620422003").collection("offers").where("countryCode", "==", "IN").get()
+  );
+  await assertSucceeds(
+    aliceDb.collection("products_catalog").doc("3017620422003").collection("offers").where("countryCode", "==", "GLOBAL").get()
+  );
+});
+
+
 
 

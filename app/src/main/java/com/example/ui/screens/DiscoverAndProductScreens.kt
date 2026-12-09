@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -85,6 +86,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -122,14 +124,15 @@ private data class CatalogCategorySpec(
 @Composable
 fun DiscoverScreen(
   uiState: MainUiState,
+  onQueryChange: (String) -> Unit = {},
   onSearch: (String) -> Unit,
-  onSelectCategory: (String?, String) -> Unit = { _, _ -> },
+  onSelectCategory: (String?, String, String) -> Unit = { _, _, _ -> },
   onRefreshCatalog: () -> Unit = {},
   onOpenProduct: (String) -> Unit,
   onOpenScan: () -> Unit,
 ) {
-  var query by remember { mutableStateOf("") }
-  var selectedCategoryLabel by remember { mutableStateOf("All") }
+  val query = uiState.catalogSearchQuery
+  val selectedCategoryLabel = uiState.catalogCategoryLabel
   val categories = remember {
     listOf(
       CatalogCategorySpec("All", null, ""),
@@ -184,9 +187,8 @@ fun DiscoverScreen(
           ) {
             AnimatedIconButton(
               onClick = {
-                query = ""
-                selectedCategoryLabel = "All"
-                onSelectCategory(null, "")
+                onQueryChange("")
+                onSelectCategory(null, "", "All")
                 onRefreshCatalog()
               },
             ) {
@@ -209,10 +211,7 @@ fun DiscoverScreen(
           OutlinedTextField(
             value = query,
             onValueChange = { next ->
-              query = next
-              if (next.isEmpty() && selectedCategoryLabel == "All") {
-                onSearch("")
-              }
+              onQueryChange(next)
             },
             placeholder = { Text("Name, brand, or GTIN barcode") },
             leadingIcon = {
@@ -226,8 +225,7 @@ fun DiscoverScreen(
               if (query.isNotEmpty()) {
                 AnimatedIconButton(
                   onClick = {
-                    query = ""
-                    selectedCategoryLabel = "All"
+                    onQueryChange("")
                     onSearch("")
                   },
                 ) {
@@ -239,7 +237,6 @@ fun DiscoverScreen(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(
               onSearch = {
-                selectedCategoryLabel = "All"
                 onSearch(query)
               },
             ),
@@ -248,11 +245,10 @@ fun DiscoverScreen(
           )
           AnimatedButton(
             onClick = {
-              selectedCategoryLabel = "All"
               onSearch(query)
             },
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.height(54.dp),
+            modifier = Modifier.height(56.dp),
           ) {
             Text("Search")
           }
@@ -272,9 +268,7 @@ fun DiscoverScreen(
               modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
                 .bounceClickable {
-                  query = ""
-                  selectedCategoryLabel = cat.label
-                  onSelectCategory(cat.apiTag, cat.fallbackKeyword)
+                  onSelectCategory(cat.apiTag, cat.fallbackKeyword, cat.label)
                 },
               color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
               shape = RoundedCornerShape(999.dp),
@@ -357,8 +351,8 @@ fun DiscoverScreen(
               Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AnimatedOutlinedButton(
                   onClick = {
-                    query = ""
-                    selectedCategoryLabel = "All"
+                    onQueryChange("")
+                    onSelectCategory(null, "", "All")
                     onRefreshCatalog()
                   },
                   modifier = Modifier.weight(1f),
@@ -393,7 +387,7 @@ fun DiscoverScreen(
         }
         if (isWide) {
           val rows = displayList.chunked(2)
-          items(rows) { pair ->
+          items(rows, key = { row -> row.joinToString("_") { it.barcode } }) { pair ->
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -472,7 +466,16 @@ fun ProductDetailScreen(
   val triggerCompareOffers: () -> Unit = {
     productDetailViewModel.compareOffers(barcode, market.countryCode)
     scope.launch {
-      listState.animateScrollToItem(2)
+      val desiredIdx = when {
+        product != null -> 2
+        detailState.networkError != null && !isSignedIn -> 4
+        detailState.networkError != null || !isSignedIn -> 3
+        else -> 2
+      }
+      val maxIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+      if (maxIdx > 0) {
+        listState.animateScrollToItem(desiredIdx.coerceAtMost(maxIdx))
+      }
     }
   }
 
@@ -669,12 +672,13 @@ fun ProductDetailScreen(
                 onClick = shareProductAction,
                 modifier = Modifier
                   .fillMaxWidth()
+                  .height(48.dp)
                   .testTag("product_share_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
               ) {
                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Share Barcode Info")
+                Text("Share Barcode Info", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
               AnimatedOutlinedButton(
                 onClick = {
@@ -693,10 +697,12 @@ fun ProductDetailScreen(
                     )
                   }
                 },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
               ) {
-                Text(if (isSignedIn) "Save Community Product" else "Sign In to Contribute Product")
+                Text(if (isSignedIn) "Save Community Product" else "Sign In to Contribute Product", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
             }
           }
@@ -872,23 +878,32 @@ fun ProductDetailScreen(
                     onClick = shareProductAction,
                     modifier = Modifier
                       .weight(1f)
+                      .height(48.dp)
                       .testTag("product_share_button"),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                   ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Share Item")
+                    Text("Share Item", maxLines = 1, overflow = TextOverflow.Ellipsis)
                   }
                   AnimatedOutlinedButton(
                     onClick = {
                       if (isSignedIn) onOpenReceiptSubmit(null) else onSignInRequested()
                     },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                      .weight(1f)
+                      .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                   ) {
                     Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (isSignedIn) "Log Receipt" else "Sign In")
+                    Text(
+                      text = if (isSignedIn) "Log Receipt" else "Sign In",
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
                   }
                 }
               }
@@ -952,7 +967,7 @@ fun ProductDetailScreen(
                   .fillMaxWidth()
                   .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                   Text(campaign.title, style = MaterialTheme.typography.titleMedium)
@@ -965,14 +980,15 @@ fun ProductDetailScreen(
                 if (eligibility.eligible) {
                   AnimatedButton(
                     onClick = { if (isSignedIn) onOpenReceiptSubmit(campaign.id) else onSignInRequested() },
-                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.height(44.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                       containerColor = MaterialTheme.colorScheme.secondaryContainer,
                       contentColor = MaterialTheme.colorScheme.secondary,
                     ),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                   ) {
-                    Text(if (isSignedIn) "Claim +${campaign.rewardPoints}" else "Sign In")
+                    Text(if (isSignedIn) "Claim +${campaign.rewardPoints}" else "Sign In", maxLines = 1)
                   }
                 }
               }
@@ -1060,7 +1076,10 @@ fun ProductDetailScreen(
       },
       title = { Text("Report Price Observation") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           Text(
             "Community prices are labeled Unverified until matched by a verified merchant feed.",
             style = MaterialTheme.typography.bodySmall,
@@ -1148,16 +1167,16 @@ private fun OfferRowCard(
   Surface(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(12.dp))
+      .clip(RoundedCornerShape(16.dp))
       .bounceClickable(onClick = onClick),
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
   ) {
     Row(
       modifier = Modifier.padding(14.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(offer.storeName, style = MaterialTheme.typography.titleMedium)
@@ -1241,6 +1260,7 @@ fun OfferDetailScreen(
       modifier = Modifier
         .widthIn(max = 860.dp)
         .fillMaxSize()
+        .verticalScroll(rememberScrollState())
         .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -1260,7 +1280,7 @@ fun OfferDetailScreen(
             val text = if (resolvedStoreName != null && resolvedPrice != null) {
               "${product?.name ?: barcode} at $resolvedStoreName: ${MarketConfig.formatMoney(resolvedPrice, resolvedCurrency)}"
             } else {
-              "Check barcode $barcode on SCAN2MONEY"
+              "Check barcode $barcode on Scan2Money"
             }
             val intent = Intent(Intent.ACTION_SEND).apply {
               type = "text/plain"
@@ -1390,9 +1410,9 @@ private fun OfferComparisonResultsCard(
     modifier = Modifier
       .fillMaxWidth()
       .testTag("offer_comparison_results_card"),
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(18.dp),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
   ) {
     Column(
       modifier = Modifier
@@ -1534,30 +1554,35 @@ private fun OfferComparisonResultsCard(
           AnimatedOutlinedButton(
             onClick = { onOpenUrl(googleShoppingUrl) },
             modifier = Modifier
-              .weight(1f)
+              .weight(0.95f)
+              .height(46.dp)
               .testTag("search_google_shopping_button"),
             shape = RoundedCornerShape(10.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
           ) {
-            Text("Shopping", maxLines = 1)
+            Text("Shopping", maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
           AnimatedOutlinedButton(
             onClick = { onOpenUrl(webPriceSearchUrl) },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+              .weight(1f)
+              .height(46.dp),
             shape = RoundedCornerShape(10.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
           ) {
-            Text("Web Prices", maxLines = 1)
+            Text("Web Prices", maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
           AnimatedOutlinedButton(
             onClick = { onOpenUrl(openPricesUrl) },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+              .weight(1.2f)
+              .height(46.dp),
             shape = RoundedCornerShape(10.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
           ) {
-            Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+            Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(4.dp))
-            Text("OpenPrices", maxLines = 1)
+            Text("OpenPrices", maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         }
       }

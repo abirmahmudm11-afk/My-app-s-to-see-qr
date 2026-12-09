@@ -1,12 +1,18 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,13 +74,16 @@ import com.example.ui.components.AdMobBannerSlot
 import com.example.ui.components.AnimatedButton
 import com.example.ui.components.AnimatedOutlinedButton
 import com.example.ui.components.AnimatedTextButton
+import com.example.ui.components.AnimatedUsdMicrosText
 import com.example.ui.components.GlowingPillBadge
 import com.example.ui.components.GuestModeBanner
+import com.example.ui.components.MotionStaggeredEntrance
 import com.example.ui.components.RewardedAdButton
 import com.example.ui.components.RewardedAdLoadState
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.atmosphericBackdrop
 import com.example.ui.components.formatTimestamp
+import com.example.ui.components.premiumHeroSheen
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.TabularDataStyle
 import com.example.ui.theme.TabularFigureLargeStyle
@@ -115,21 +125,27 @@ fun EarningsScreen(
     LazyColumn(
       modifier = Modifier
         .widthIn(max = 860.dp)
-        .fillMaxSize(),
+        .fillMaxSize()
+        .imePadding(),
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        MotionStaggeredEntrance(index = 0) {
+          Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            GlowingPillBadge(
+              text = "10% Share",
+              icon = Icons.Rounded.CurrencyExchange,
+            )
             Text(
               text = "Earnings & Cashout",
-              style = MaterialTheme.typography.headlineMedium,
+              style = MaterialTheme.typography.displayMedium,
               color = MaterialTheme.colorScheme.onBackground,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
             Text(
               text = "Earn 10% of rewarded ad value per scan · Binance USDT BEP-20",
@@ -137,10 +153,6 @@ fun EarningsScreen(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          GlowingPillBadge(
-            text = "10% Share",
-            icon = Icons.Rounded.CurrencyExchange,
-          )
         }
       }
 
@@ -152,46 +164,53 @@ fun EarningsScreen(
 
       // Hero Earnings Vault Card
       item {
-        Surface(
-          shape = RoundedCornerShape(24.dp),
-          color = Color.Transparent,
-          border = BorderStroke(1.dp, extended.heroBorderBrush),
-        ) {
-          Column(
-            modifier = Modifier
-              .fillMaxWidth()
-              .background(extended.heroBrush)
-              .drawBehind {
-                drawCircle(
-                  brush = Brush.radialGradient(
-                    colors = listOf(extended.heroRadialTint, Color.Transparent),
-                    center = Offset(size.width * 0.88f, size.height * 0.12f),
-                    radius = size.width * 0.55f,
-                  ),
-                  radius = size.width * 0.55f,
-                  center = Offset(size.width * 0.88f, size.height * 0.12f),
-                )
-              }
-              .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+        MotionStaggeredEntrance(index = 1) {
+          Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, extended.heroBorderBrush),
           ) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .background(extended.heroBrush)
+                .premiumHeroSheen(extended.heroPositiveAccent)
+                .drawBehind {
+                  drawCircle(
+                    brush = Brush.radialGradient(
+                      colors = listOf(extended.heroRadialTint, Color.Transparent),
+                      center = Offset(size.width * 0.88f, size.height * 0.12f),
+                      radius = size.width * 0.55f,
+                    ),
+                    radius = size.width * 0.55f,
+                    center = Offset(size.width * 0.88f, size.height * 0.12f),
+                  )
+                }
+                .padding(20.dp),
+              verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
               verticalAlignment = Alignment.Top,
             ) {
-              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
                 Text(
                   text = "AVAILABLE EARNINGS",
                   style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
                   color = extended.heroSecondaryText,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
                 Row(
                   verticalAlignment = Alignment.Bottom,
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                  Text(
-                    text = EarningsEngine.formatUsdFromMicros(wallet.availableMicros),
+                  AnimatedUsdMicrosText(
+                    micros = wallet.availableMicros,
                     style = TabularFigureLargeStyle,
                     color = extended.heroPrimaryText,
                     modifier = Modifier.testTag("earnings_total_balance"),
@@ -235,28 +254,30 @@ fun EarningsScreen(
             }
 
             // Lifetime / Pending / Withdrawn strip
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              EarningsStatPill(
-                label = "Lifetime",
-                value = EarningsEngine.formatUsdFromMicros(wallet.lifetimeEarnedMicros),
-                valueColor = extended.heroPrimaryText,
-                modifier = Modifier.weight(1f),
-              )
-              EarningsStatPill(
-                label = "Pending",
-                value = EarningsEngine.formatUsdFromMicros(wallet.pendingWithdrawalMicros),
-                valueColor = extended.heroWarningAccent,
-                modifier = Modifier.weight(1f),
-              )
-              EarningsStatPill(
-                label = "Withdrawn",
-                value = EarningsEngine.formatUsdFromMicros(wallet.withdrawnMicros),
-                valueColor = extended.heroPositiveAccent,
-                modifier = Modifier.weight(1f),
-              )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (maxWidth < 330.dp) 6.dp else 10.dp),
+              ) {
+                EarningsStatPill(
+                  label = "Lifetime",
+                  value = EarningsEngine.formatUsdFromMicros(wallet.lifetimeEarnedMicros),
+                  valueColor = extended.heroPrimaryText,
+                  modifier = Modifier.weight(1f),
+                )
+                EarningsStatPill(
+                  label = "Pending",
+                  value = EarningsEngine.formatUsdFromMicros(wallet.pendingWithdrawalMicros),
+                  valueColor = extended.heroWarningAccent,
+                  modifier = Modifier.weight(1f),
+                )
+                EarningsStatPill(
+                  label = "Withdrawn",
+                  value = EarningsEngine.formatUsdFromMicros(wallet.withdrawnMicros),
+                  valueColor = extended.heroPositiveAccent,
+                  modifier = Modifier.weight(1f),
+                )
+              }
             }
 
             // $1.00 Min Payout Progress
@@ -308,8 +329,9 @@ fun EarningsScreen(
                 adLoadState = adLoadState,
                 onClick = onWatchRewardedAd,
                 modifier = Modifier
-                  .weight(1.25f)
+                  .weight(1.35f)
                   .testTag("earnings_watch_ad_button"),
+                contentPadding = PaddingValues(horizontal = 10.dp),
                 colors = ButtonDefaults.buttonColors(
                   containerColor = extended.heroCtaBg,
                   contentColor = extended.heroCtaFg,
@@ -328,10 +350,17 @@ fun EarningsScreen(
                   containerColor = extended.heroSecondaryBtnBg,
                   contentColor = extended.heroSecondaryBtnFg,
                 ),
+                contentPadding = PaddingValues(horizontal = 10.dp),
               ) {
                 Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = extended.heroSecondaryBtnFg, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Scan QR", color = extended.heroSecondaryBtnFg, style = MaterialTheme.typography.labelLarge)
+                Text(
+                  text = "Scan QR",
+                  color = extended.heroSecondaryBtnFg,
+                  style = MaterialTheme.typography.labelLarge,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
             }
 
@@ -343,6 +372,7 @@ fun EarningsScreen(
               )
             }
           }
+        }
         }
       }
 
@@ -391,9 +421,9 @@ fun EarningsScreen(
           modifier = Modifier
             .fillMaxWidth()
             .testTag("withdrawal_card"),
-          shape = RoundedCornerShape(16.dp),
+          shape = RoundedCornerShape(18.dp),
           color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
           Column(
             modifier = Modifier
@@ -403,17 +433,20 @@ fun EarningsScreen(
           ) {
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,
                 shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.weight(1f, fill = false),
               ) {
                 Text(
                   text = "USDT · BNB Smart Chain (BEP-20)",
                   style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                   color = MaterialTheme.colorScheme.primary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                   modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
               }
@@ -421,10 +454,16 @@ fun EarningsScreen(
                 text = "Min $1.00 USD",
                 style = TabularDataStyle.copy(fontWeight = FontWeight.Bold),
                 color = if (canWithdraw) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
               )
             }
 
-            if (!canWithdraw) {
+            AnimatedVisibility(
+              visible = !canWithdraw,
+              enter = fadeIn(tween(if (reducedMotion) 0 else 180)) + expandVertically(),
+              exit = fadeOut(tween(if (reducedMotion) 0 else 140)) + shrinkVertically(),
+            ) {
               Surface(
                 color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
                 shape = RoundedCornerShape(10.dp),
@@ -458,7 +497,7 @@ fun EarningsScreen(
                 validationError = null
               },
               label = { Text("Binance USDT BEP-20 Address (0x...)") },
-              placeholder = { Text("0x71C7656EC7ab88b098defB751B7401B5f6d8976F") },
+              placeholder = { Text("0x... (42-character BEP-20 address)") },
               singleLine = true,
               isError = validationError != null && !EarningsEngine.isValidBep20Address(bep20Address),
               modifier = Modifier
@@ -468,7 +507,7 @@ fun EarningsScreen(
 
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               OutlinedTextField(
@@ -495,20 +534,30 @@ fun EarningsScreen(
                   amountText = maxFormatted
                   validationError = null
                 },
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.testTag("withdrawal_max_button"),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                modifier = Modifier
+                  .padding(top = 6.dp)
+                  .height(54.dp)
+                  .testTag("withdrawal_max_button"),
               ) {
-                Text("Max")
+                Text("Max", fontWeight = FontWeight.SemiBold)
               }
             }
 
-            validationError?.let { err ->
-              Text(
-                text = err,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.testTag("withdrawal_validation_error"),
-              )
+            AnimatedVisibility(
+              visible = validationError != null,
+              enter = fadeIn(tween(if (reducedMotion) 0 else 160)) + expandVertically(),
+              exit = fadeOut(tween(if (reducedMotion) 0 else 120)) + shrinkVertically(),
+            ) {
+              validationError?.let { err ->
+                Text(
+                  text = err,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error,
+                  modifier = Modifier.testTag("withdrawal_validation_error"),
+                )
+              }
             }
 
             AnimatedButton(
@@ -539,12 +588,15 @@ fun EarningsScreen(
                 .height(50.dp)
                 .testTag("withdrawal_submit_button"),
               shape = RoundedCornerShape(12.dp),
+              contentPadding = PaddingValues(horizontal = 12.dp),
             ) {
               Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(8.dp))
               Text(
-                text = if (isSignedIn) "Request USDT BEP-20 Withdrawal" else "Sign in to Withdraw USDT",
+                text = if (isSignedIn) "Withdraw USDT (BEP-20)" else "Sign in to Withdraw USDT",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             }
           }
@@ -561,9 +613,9 @@ fun EarningsScreen(
       if (uiState.withdrawalRequests.isEmpty()) {
         item {
           Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
           ) {
             Text(
               text = "No Binance USDT BEP-20 withdrawals requested yet. Reach $1.00 USD to request your first payout.",
@@ -591,9 +643,9 @@ fun EarningsScreen(
       if (uiState.adRewards.isEmpty()) {
         item {
           Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
           ) {
             Column(
               modifier = Modifier
@@ -619,9 +671,9 @@ fun EarningsScreen(
       // Secondary link to PTS vouchers & receipt rewards
       item {
         Surface(
-          shape = RoundedCornerShape(14.dp),
+          shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
           Row(
             modifier = Modifier
@@ -721,9 +773,9 @@ private fun WithdrawalHistoryCard(request: WithdrawalRequest) {
   }
 
   Surface(
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
   ) {
     Column(
       modifier = Modifier
@@ -805,9 +857,9 @@ private fun AdRewardHistoryCard(completion: RewardedAdCompletion) {
   }
 
   Surface(
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
   ) {
     Row(
       modifier = Modifier

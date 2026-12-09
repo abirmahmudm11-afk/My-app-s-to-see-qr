@@ -7,9 +7,11 @@ import com.example.data.model.CatalogProduct
 import com.example.data.model.PriceHistoryEntry
 import com.example.data.model.ProductOffer
 import com.example.data.repository.ComparedOffer
+import com.example.data.repository.FirestoreErrorHandler
 import com.example.data.repository.ProductApiMetadata
 import com.example.data.repository.ProductLookupOutcome
 import com.example.di.AppContainer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,11 +48,18 @@ class ProductDetailViewModel(private val container: AppContainer) : ViewModel() 
     viewModelScope.launch {
       var resolvedName = ""
       var resolvedBrand = ""
-      when (val outcome = runCatching { container.productRepository.lookupByBarcode(clean) }.getOrNull()) {
+      val outcome = try {
+        container.productRepository.lookupByBarcode(clean)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        ProductLookupOutcome.NetworkError(clean, e.message ?: "Product lookup failed.")
+      }
+      when (outcome) {
         is ProductLookupOutcome.Found -> {
           resolvedName = outcome.product.name
           resolvedBrand = outcome.product.brand
-          launch { runCatching { container.productRepository.syncScannedProductToFirestore(outcome.product) } }
+          launch { container.productRepository.syncScannedProductToFirestore(outcome.product) }
           _uiState.value = _uiState.value.copy(
             isLoading = false,
             product = outcome.product,
@@ -76,7 +85,15 @@ class ProductDetailViewModel(private val container: AppContainer) : ViewModel() 
     offersJob?.cancel()
     offersJob = viewModelScope.launch {
       container.productRepository.observeOffersForProduct(clean, countryCode)
-        .catch { emit(emptyList()) }
+        .catch { err ->
+          var root: Throwable = err
+          while (root is CancellationException && root.cause != null) root = root.cause!!
+          if (root is CancellationException) throw err
+          _uiState.value = _uiState.value.copy(
+            feedback = FirestoreErrorHandler.userFacingMessage(root, "Could not sync cloud offers."),
+          )
+          emit(emptyList())
+        }
         .collect { offers ->
           _uiState.value = _uiState.value.copy(offers = offers)
         }
@@ -85,7 +102,15 @@ class ProductDetailViewModel(private val container: AppContainer) : ViewModel() 
     priceHistoryJob?.cancel()
     priceHistoryJob = viewModelScope.launch {
       container.productRepository.observePriceHistory(clean)
-        .catch { emit(emptyList()) }
+        .catch { err ->
+          var root: Throwable = err
+          while (root is CancellationException && root.cause != null) root = root.cause!!
+          if (root is CancellationException) throw err
+          _uiState.value = _uiState.value.copy(
+            feedback = FirestoreErrorHandler.userFacingMessage(root, "Could not sync price history."),
+          )
+          emit(emptyList())
+        }
         .collect { history ->
           _uiState.value = _uiState.value.copy(priceHistory = history)
         }
@@ -150,7 +175,9 @@ class ProductDetailViewModel(private val container: AppContainer) : ViewModel() 
           feedback = "Community entry added (marked Unverified until reviewed).",
         )
       }.onFailure { err ->
-        _uiState.value = _uiState.value.copy(feedback = err.message ?: "Failed to submit product.")
+        _uiState.value = _uiState.value.copy(
+          feedback = FirestoreErrorHandler.userFacingMessage(err, "Failed to submit product."),
+        )
       }
     }
   }
@@ -176,7 +203,9 @@ class ProductDetailViewModel(private val container: AppContainer) : ViewModel() 
       }.onSuccess {
         _uiState.value = _uiState.value.copy(feedback = "Price observation submitted (Unverified).")
       }.onFailure { err ->
-        _uiState.value = _uiState.value.copy(feedback = err.message ?: "Failed to submit offer.")
+        _uiState.value = _uiState.value.copy(
+          feedback = FirestoreErrorHandler.userFacingMessage(err, "Failed to submit offer."),
+        )
       }
     }
   }

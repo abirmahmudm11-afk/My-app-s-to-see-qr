@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -25,6 +26,7 @@ import com.example.data.model.ScanRecord
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
 import com.example.data.model.WithdrawalStatus
+import com.example.data.repository.FirestoreErrorHandler
 import com.example.di.AppContainer
 import com.example.domain.EarningsEngine
 import com.example.domain.MarketConfig
@@ -32,8 +34,11 @@ import com.example.domain.QuestMissionEngine
 import com.example.domain.ShopperMission
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,8 +49,10 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class MainUiState(
   val firebaseUser: FirebaseUser? = null,
@@ -76,9 +83,13 @@ data class MainUiState(
   val deletionRequests: List<DeletionRequest> = emptyList(),
   val auditLogs: List<AuditLog> = emptyList(),
   val searchResults: List<CatalogProduct> = emptyList(),
+  val catalogSearchQuery: String = "",
+  val catalogCategoryLabel: String = "All",
   val isSearching: Boolean = false,
   val searchError: String? = null,
   val isSigningIn: Boolean = false,
+  val authError: String? = null,
+  val cloudSyncError: String? = null,
   val activeScanContext: ScanContext? = null,
   val feedbackMessage: String? = null,
 )
@@ -123,11 +134,24 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
   private val authUserFlow = MutableStateFlow(container.auth.currentUser)
   private val adminRoleFlow = MutableStateFlow<AdminRole?>(null)
   private val searchResultsFlow = MutableStateFlow<List<CatalogProduct>>(emptyList())
+  private val catalogSearchQueryFlow = MutableStateFlow("")
+  private val catalogCategoryLabelFlow = MutableStateFlow("All")
   private val isSearchingFlow = MutableStateFlow(false)
   private val searchErrorFlow = MutableStateFlow<String?>(null)
   private val isSigningInFlow = MutableStateFlow(false)
+  private val authErrorFlow = MutableStateFlow<String?>(null)
+  private val cloudSyncErrorFlow = MutableStateFlow<String?>(null)
   private val activeScanContextFlow = MutableStateFlow<ScanContext?>(null)
   private val feedbackMessageFlow = MutableStateFlow<String?>(null)
+  private var autoSignInJob: Job? = null
+  private var signInJob: Job? = null
+  private var syncUserJob: Job? = null
+  private var receiptSubmitJob: Job? = null
+  private var payoutSubmitJob: Job? = null
+  private var withdrawalSubmitJob: Job? = null
+  private var deletionSubmitJob: Job? = null
+  private var lastSyncedUid: String? = null
+  private var hasAttemptedAutoSignIn = false
 
   private val nullablePrefsState: StateFlow<AppPreferences?> = container.preferencesDataStore.preferencesFlow
     .map<AppPreferences, AppPreferences?> { it }
@@ -136,12 +160,14 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
   private val currentPrefs: AppPreferences
     get() = nullablePrefsState.value ?: AppPreferences()
 
-  private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-    val user = firebaseAuth.currentUser
-    authUserFlow.value = user
-    if (user != null) {
-      viewModelScope.launch {
-        runCatching {
+  private fun scheduleUserSync(user: FirebaseUser) {
+    if (lastSyncedUid == user.uid && syncUserJob?.isActive == true) return
+    if (lastSyncedUid == user.uid && adminRoleFlow.value != null && cloudSyncErrorFlow.value == null) return
+    lastSyncedUid = user.uid
+    syncUserJob?.cancel()
+    syncUserJob = viewModelScope.launch {
+      try {
+        withTimeoutOrNull(8_000L) {
           val prefs = currentPrefs
           container.userWalletRepository.ensureAccountInitialized(
             userId = user.uid,
@@ -150,12 +176,42 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
             languageCode = prefs.languageCode,
             darkThemeEnabled = prefs.darkThemeEnabled,
           )
-          container.earningsRepository.ensureEarningsInitialized(user.uid)
         }
-        adminRoleFlow.value = runCatching { container.adminRepository.resolveAdminRole() }.getOrNull()
+        cloudSyncErrorFlow.value = null
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.w("MainAppViewModel", "Account cloud sync failed for ${user.uid}: ${e.message}", e)
+        cloudSyncErrorFlow.value = FirestoreErrorHandler.userFacingMessage(
+          e,
+          "Cloud account sync failed. Check your internet connection or try again.",
+        )
       }
+
+      adminRoleFlow.value = try {
+        withTimeoutOrNull(5_000L) {
+          container.adminRepository.resolveAdminRole()
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.w("MainAppViewModel", "Admin role resolution failed: ${e.message}", e)
+        null
+      }
+    }
+  }
+
+  private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+    val user = firebaseAuth.currentUser
+    authUserFlow.value = user
+    if (user != null) {
+      scheduleUserSync(user)
     } else {
+      syncUserJob?.cancel()
+      syncUserJob = null
+      lastSyncedUid = null
       adminRoleFlow.value = null
+      cloudSyncErrorFlow.value = null
     }
   }
 
@@ -165,20 +221,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
       runCatching { container.productRepository.preloadLiveCatalog() }
     }
     container.auth.currentUser?.let { existing ->
-      viewModelScope.launch {
-        runCatching {
-          val prefs = currentPrefs
-          container.userWalletRepository.ensureAccountInitialized(
-            userId = existing.uid,
-            displayName = existing.displayName ?: existing.email?.substringBefore("@") ?: "Shopper",
-            countryCode = prefs.countryCode,
-            languageCode = prefs.languageCode,
-            darkThemeEnabled = prefs.darkThemeEnabled,
-          )
-          container.earningsRepository.ensureEarningsInitialized(existing.uid)
-        }
-        adminRoleFlow.value = runCatching { container.adminRepository.resolveAdminRole() }.getOrNull()
-      }
+      scheduleUserSync(existing)
     }
   }
 
@@ -187,7 +230,25 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     super.onCleared()
   }
 
-  private fun <T> Flow<T>.safeOr(default: T): Flow<T> = catch { emit(default) }
+  private fun Throwable.unwrapFirestoreCause(): Throwable {
+    var cur: Throwable = this
+    while (cur is CancellationException && cur.cause != null) {
+      cur = cur.cause!!
+    }
+    return cur
+  }
+
+  private fun <T> Flow<T>.safeDefault(default: T, label: String = "cloud"): Flow<T> =
+    onStart { emit(default) }.catch { err ->
+      val root = err.unwrapFirestoreCause()
+      if (root is CancellationException) throw err
+      Log.w("MainAppViewModel", "Firestore stream error ($label): ${root.message}", root)
+      cloudSyncErrorFlow.value = FirestoreErrorHandler.userFacingMessage(
+        root,
+        "Cloud sync interrupted ($label). Check your internet connection or try again.",
+      )
+      emit(default)
+    }
 
   private val coreFlow = authUserFlow.flatMapLatest { user ->
     if (user == null) {
@@ -207,12 +268,12 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
         combine(
           authUserFlow,
           nullablePrefsState,
-          container.userWalletRepository.observeUserProfile(user.uid).safeOr(null),
+          container.userWalletRepository.observeUserProfile(user.uid).safeDefault(null),
         ) { u, prefs, profile -> Triple(u, prefs, profile) },
         combine(
-          container.userWalletRepository.observeWallet(user.uid).safeOr(RewardWallet(userId = user.uid)),
-          container.userWalletRepository.observeTransactions(user.uid).safeOr(emptyList()),
-          container.earningsRepository.observeEarningsWallet(user.uid).safeOr(EarningsWallet(userId = user.uid)),
+          container.userWalletRepository.observeWallet(user.uid).safeDefault(RewardWallet(userId = user.uid)),
+          container.userWalletRepository.observeTransactions(user.uid).safeDefault(emptyList()),
+          container.earningsRepository.observeEarningsWallet(user.uid).safeDefault(EarningsWallet(userId = user.uid)),
         ) { wallet, txs, earnings -> Triple(wallet, txs, earnings) },
       ) { left, right ->
         CoreSessionData(
@@ -229,8 +290,8 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
   }
 
   private val secondaryFlow = authUserFlow.flatMapLatest { user ->
-    val localScansFlow = container.userWalletRepository.observeLocalScans().safeOr(emptyList())
-    val catalogFlow = container.productRepository.observeCachedCatalog().safeOr(emptyList())
+    val localScansFlow = container.userWalletRepository.observeLocalScans().safeDefault(emptyList())
+    val catalogFlow = container.productRepository.observeCachedCatalog().safeDefault(emptyList())
     if (user == null) {
       combine(localScansFlow, catalogFlow) { localScans, catalog ->
         SecondarySessionData(
@@ -248,19 +309,19 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     } else {
       combine(
         combine(
-          container.receiptCampaignRepository.observeUserReceipts(user.uid).safeOr(emptyList()),
-          container.userWalletRepository.observeUserPayoutRequests(user.uid).safeOr(emptyList()),
-          container.userWalletRepository.observeNotifications(user.uid).safeOr(emptyList()),
-          container.receiptCampaignRepository.observeActiveCampaigns().safeOr(emptyList()),
+          container.receiptCampaignRepository.observeUserReceipts(user.uid).safeDefault(emptyList()),
+          container.userWalletRepository.observeUserPayoutRequests(user.uid).safeDefault(emptyList()),
+          container.userWalletRepository.observeNotifications(user.uid).safeDefault(emptyList()),
+          container.receiptCampaignRepository.observeActiveCampaigns().safeDefault(emptyList()),
         ) { receipts, payouts, notifs, campaigns ->
           arrayOf(receipts, payouts, notifs, campaigns)
         },
         combine(
-          container.userWalletRepository.observeCloudScans(user.uid).safeOr(emptyList()),
+          container.userWalletRepository.observeCloudScans(user.uid).safeDefault(emptyList()),
           localScansFlow,
           catalogFlow,
-          container.earningsRepository.observeRewardedAdCompletions(user.uid).safeOr(emptyList()),
-          container.earningsRepository.observeUserWithdrawals(user.uid).safeOr(emptyList()),
+          container.earningsRepository.observeRewardedAdCompletions(user.uid).safeDefault(emptyList()),
+          container.earningsRepository.observeUserWithdrawals(user.uid).safeDefault(emptyList()),
         ) { cloudScans, localScans, catalog, adRewards, withdrawals ->
           arrayOf(cloudScans, localScans, catalog, adRewards, withdrawals)
         },
@@ -300,17 +361,17 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     } else {
       combine(
         combine(
-          container.adminRepository.observeAllUsers().safeOr(emptyList()),
-          container.adminRepository.observeAllPayoutRequests().safeOr(emptyList()),
-          container.adminRepository.observeAllWithdrawalRequests().safeOr(emptyList()),
-          container.adminRepository.observePendingReceipts().safeOr(emptyList()),
-          container.adminRepository.observeAllReceipts().safeOr(emptyList()),
+          container.adminRepository.observeAllUsers().safeDefault(emptyList()),
+          container.adminRepository.observeAllPayoutRequests().safeDefault(emptyList()),
+          container.adminRepository.observeAllWithdrawalRequests().safeDefault(emptyList()),
+          container.adminRepository.observePendingReceipts().safeDefault(emptyList()),
+          container.adminRepository.observeAllReceipts().safeDefault(emptyList()),
         ) { users, payouts, withdrawals, pendingR, allR -> arrayOf(users, payouts, withdrawals, pendingR, allR) },
         combine(
-          container.adminRepository.observeAllCampaigns().safeOr(emptyList()),
-          container.adminRepository.observeUnverifiedCatalog().safeOr(emptyList()),
-          container.adminRepository.observeDeletionRequests().safeOr(emptyList()),
-          container.adminRepository.observeAuditLogs().safeOr(emptyList()),
+          container.adminRepository.observeAllCampaigns().safeDefault(emptyList()),
+          container.adminRepository.observeUnverifiedCatalog().safeDefault(emptyList()),
+          container.adminRepository.observeDeletionRequests().safeDefault(emptyList()),
+          container.adminRepository.observeAuditLogs().safeDefault(emptyList()),
         ) { camps, unverified, deletions, logs -> arrayOf(camps, unverified, deletions, logs) },
       ) { a, b ->
         @Suppress("UNCHECKED_CAST")
@@ -334,24 +395,37 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     combine(coreFlow, secondaryFlow, adminFlow) { c, s, a -> Triple(c, s, a) },
     combine(
       searchResultsFlow,
+      catalogSearchQueryFlow,
+      catalogCategoryLabelFlow,
       isSearchingFlow,
       searchErrorFlow,
+    ) { results, query, categoryLabel, searching, searchErr ->
+      arrayOf<Any?>(results, query, categoryLabel, searching, searchErr)
+    },
+    combine(
       isSigningInFlow,
       activeScanContextFlow,
-    ) { results, searching, searchErr, signingIn, scanCtx ->
-      arrayOf<Any?>(results, searching, searchErr, signingIn, scanCtx)
+      feedbackMessageFlow,
+      authErrorFlow,
+      cloudSyncErrorFlow,
+    ) { signingIn, scanCtx, feedback, authErr, cloudErr ->
+      arrayOf<Any?>(signingIn, scanCtx, feedback, authErr, cloudErr)
     },
-    feedbackMessageFlow,
-  ) { session, uiFlags, feedback ->
+  ) { session, searchUi, statusUi ->
     val core = session.first
     val sec = session.second
     val admin = session.third
     @Suppress("UNCHECKED_CAST")
-    val searchResults = uiFlags[0] as List<CatalogProduct>
-    val isSearching = uiFlags[1] as Boolean
-    val searchError = uiFlags[2] as String?
-    val isSigningIn = uiFlags[3] as Boolean
-    val scanContext = uiFlags[4] as ScanContext?
+    val searchResults = searchUi[0] as List<CatalogProduct>
+    val catalogSearchQuery = searchUi[1] as String
+    val catalogCategoryLabel = searchUi[2] as String
+    val isSearching = searchUi[3] as Boolean
+    val searchError = searchUi[4] as String?
+    val isSigningIn = statusUi[0] as Boolean
+    val scanContext = statusUi[1] as ScanContext?
+    val feedback = statusUi[2] as String?
+    val authErr = statusUi[3] as String?
+    val cloudErr = statusUi[4] as String?
 
     // Prefer Room localScans when deduplicating because localScans carry richer product details & delete IDs
     val mergedScans = (sec.localScans + sec.cloudScans)
@@ -393,9 +467,13 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
       deletionRequests = admin.deletionRequests,
       auditLogs = admin.auditLogs,
       searchResults = searchResults,
+      catalogSearchQuery = catalogSearchQuery,
+      catalogCategoryLabel = catalogCategoryLabel,
       isSearching = isSearching,
       searchError = searchError,
       isSigningIn = isSigningIn,
+      authError = authErr,
+      cloudSyncError = cloudErr,
       activeScanContext = scanContext,
       feedbackMessage = feedback,
     )
@@ -419,6 +497,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
   }
 
   fun completeOnboarding(countryCode: String? = null) {
+    hasAttemptedAutoSignIn = true
     viewModelScope.launch {
       if (countryCode != null) {
         val market = MarketConfig.findByCountry(countryCode)
@@ -434,61 +513,133 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     }
   }
 
-  fun enterGuestMode() {
+  fun clearCloudSyncError() {
+    cloudSyncErrorFlow.value = null
+  }
+
+  fun retryCloudSync() {
+    cloudSyncErrorFlow.value = null
+    val user = container.auth.currentUser ?: return
+    lastSyncedUid = null
+    scheduleUserSync(user)
+  }
+
+  fun enterGuestMode(countryCode: String? = null) {
+    autoSignInJob?.cancel()
+    autoSignInJob = null
+    signInJob?.cancel()
+    signInJob = null
+    isSigningInFlow.value = false
+    authErrorFlow.value = null
+    cloudSyncErrorFlow.value = null
     viewModelScope.launch {
-      container.preferencesDataStore.setOnboardingCompleted(true)
-      container.preferencesDataStore.setGuestMode(true)
+      val market = countryCode?.let { MarketConfig.findByCountry(it) }
+      container.preferencesDataStore.completeOnboardingAndEnterGuest(
+        countryCode = market?.countryCode,
+        languageCode = market?.defaultLanguage,
+      )
     }
   }
 
+  fun cancelSignIn() {
+    autoSignInJob?.cancel()
+    autoSignInJob = null
+    signInJob?.cancel()
+    signInJob = null
+    isSigningInFlow.value = false
+    authErrorFlow.value = null
+  }
+
+  fun clearAuthError() {
+    authErrorFlow.value = null
+  }
+
   fun attemptAutoSignIn(activityContext: Context) {
-    viewModelScope.launch {
-      val prefs = currentPrefs
-      if (prefs.onboardingCompleted && !prefs.guestMode && container.auth.currentUser == null) {
+    if (hasAttemptedAutoSignIn || isSigningInFlow.value || container.auth.currentUser != null) return
+    val prefs = currentPrefs
+    if (!prefs.onboardingCompleted || prefs.guestMode) return
+    hasAttemptedAutoSignIn = true
+    autoSignInJob?.cancel()
+    val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+      if (container.auth.currentUser == null && !isSigningInFlow.value) {
         val user = container.credentialAuth.attemptAutoSignIn(activityContext)
         if (user != null) {
           handleAuthenticatedUser(user, "Signed in as ${user.displayName ?: user.email ?: "Shopper"}")
         }
       }
     }
+    autoSignInJob = job
+    job.start()
   }
 
   fun signInWithGoogle(activityContext: Context) {
-    viewModelScope.launch {
+    if (isSigningInFlow.value) return
+    val pendingAutoJob = autoSignInJob
+    autoSignInJob = null
+    signInJob?.cancel()
+    val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+      authErrorFlow.value = null
       isSigningInFlow.value = true
-      val result = container.credentialAuth.signInWithGoogle(activityContext)
-      isSigningInFlow.value = false
-      result.onSuccess { user ->
-        handleAuthenticatedUser(user, "Signed in as ${user.displayName ?: user.email ?: "Shopper"}")
-      }.onFailure { err ->
-        feedbackMessageFlow.value = err.message ?: "Google sign-in cancelled or unavailable."
+      try {
+        if (pendingAutoJob != null) {
+          pendingAutoJob.cancel()
+          withTimeoutOrNull(200L) { pendingAutoJob.join() }
+        }
+        val existingUser = container.auth.currentUser
+        if (existingUser != null) {
+          authErrorFlow.value = null
+          handleAuthenticatedUser(existingUser, "Signed in as ${existingUser.displayName ?: existingUser.email ?: "Shopper"}")
+          return@launch
+        }
+        val result = container.credentialAuth.signInWithGoogle(activityContext)
+        result.onSuccess { user ->
+          authErrorFlow.value = null
+          handleAuthenticatedUser(user, "Signed in as ${user.displayName ?: user.email ?: "Shopper"}")
+        }.onFailure { err ->
+          val msg = err.message ?: "Google sign-in cancelled or unavailable."
+          authErrorFlow.value = msg
+          feedbackMessageFlow.value = msg
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        val msg = e.message ?: "Unable to connect your Google account. Please try again."
+        authErrorFlow.value = msg
+        feedbackMessageFlow.value = msg
+      } finally {
+        if (signInJob === coroutineContext[Job]) {
+          isSigningInFlow.value = false
+        }
       }
     }
+    signInJob = job
+    job.start()
   }
 
   private suspend fun handleAuthenticatedUser(user: FirebaseUser, message: String) {
+    authUserFlow.value = user
     container.preferencesDataStore.setOnboardingCompleted(true)
     container.preferencesDataStore.setGuestMode(false)
-    val prefs = currentPrefs
-    runCatching {
-      container.userWalletRepository.ensureAccountInitialized(
-        userId = user.uid,
-        displayName = user.displayName ?: user.email?.substringBefore("@") ?: "Shopper",
-        countryCode = prefs.countryCode,
-        languageCode = prefs.languageCode,
-        darkThemeEnabled = prefs.darkThemeEnabled,
-      )
-      container.earningsRepository.ensureEarningsInitialized(user.uid)
-    }
-    adminRoleFlow.value = runCatching { container.adminRepository.resolveAdminRole() }.getOrNull()
     feedbackMessageFlow.value = message
+    scheduleUserSync(user)
   }
 
   fun signOut(context: Context) {
+    autoSignInJob?.cancel()
+    autoSignInJob = null
+    hasAttemptedAutoSignIn = false
+    signInJob?.cancel()
+    signInJob = null
+    syncUserJob?.cancel()
+    syncUserJob = null
+    lastSyncedUid = null
+    isSigningInFlow.value = false
+    authErrorFlow.value = null
+    cloudSyncErrorFlow.value = null
     viewModelScope.launch {
       container.credentialAuth.signOut(context)
       container.preferencesDataStore.setGuestMode(false)
-      feedbackMessageFlow.value = "Signed out of SCAN2MONEY."
+      feedbackMessageFlow.value = "Signed out of Scan2Money."
     }
   }
 
@@ -586,7 +737,17 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     }
   }
 
+  fun updateCatalogSearchQuery(query: String) {
+    catalogSearchQueryFlow.value = query
+    if (query.isEmpty() && catalogCategoryLabelFlow.value == "All") {
+      searchResultsFlow.value = emptyList()
+      searchErrorFlow.value = null
+    }
+  }
+
   fun searchCatalog(query: String) {
+    catalogSearchQueryFlow.value = query
+    catalogCategoryLabelFlow.value = "All"
     if (query.trim().isEmpty()) {
       searchResultsFlow.value = emptyList()
       searchErrorFlow.value = null
@@ -608,7 +769,13 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     }
   }
 
-  fun filterCatalogCategory(categoryTag: String?, fallbackKeyword: String) {
+  fun filterCatalogCategory(
+    categoryTag: String?,
+    fallbackKeyword: String,
+    categoryLabel: String = "All",
+  ) {
+    catalogSearchQueryFlow.value = ""
+    catalogCategoryLabelFlow.value = if (categoryTag.isNullOrBlank()) "All" else categoryLabel
     if (categoryTag.isNullOrBlank()) {
       searchResultsFlow.value = emptyList()
       searchErrorFlow.value = null
@@ -632,6 +799,10 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
   }
 
   fun refreshLiveCatalog() {
+    catalogSearchQueryFlow.value = ""
+    catalogCategoryLabelFlow.value = "All"
+    searchResultsFlow.value = emptyList()
+    searchErrorFlow.value = null
     viewModelScope.launch {
       isSearchingFlow.value = true
       runCatching { container.productRepository.preloadLiveCatalog(forceRefresh = true) }
@@ -648,7 +819,8 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     campaignId: String?,
     onSuccess: () -> Unit,
   ) {
-    viewModelScope.launch {
+    if (receiptSubmitJob?.isActive == true) return
+    receiptSubmitJob = viewModelScope.launch {
       runCatching {
         container.receiptCampaignRepository.submitReceipt(
           storeName = storeName,
@@ -662,7 +834,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
         feedbackMessageFlow.value = "Receipt submitted for human review (1-3 min typical check)."
         onSuccess()
       }.onFailure { err ->
-        feedbackMessageFlow.value = err.message ?: "Could not submit receipt."
+        feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(err, "Could not submit receipt.")
       }
     }
   }
@@ -673,7 +845,8 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     payoutMethod: PayoutMethod,
     destinationHandle: String,
   ) {
-    viewModelScope.launch {
+    if (payoutSubmitJob?.isActive == true) return
+    payoutSubmitJob = viewModelScope.launch {
       val name = uiState.value.userProfile?.displayName
         ?: uiState.value.firebaseUser?.displayName
         ?: "Shopper"
@@ -689,13 +862,14 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
       }.onSuccess {
         feedbackMessageFlow.value = "Payout request ($amountPoints PTS) submitted for admin review."
       }.onFailure { err ->
-        feedbackMessageFlow.value = err.message ?: "Could not submit payout request."
+        feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(err, "Could not submit payout request.")
       }
     }
   }
 
   fun redeemSandboxVoucher(amountPoints: Long, rewardTitle: String) {
-    viewModelScope.launch {
+    if (payoutSubmitJob?.isActive == true) return
+    payoutSubmitJob = viewModelScope.launch {
       runCatching {
         container.userWalletRepository.redeemSandboxVoucher(
           currentWallet = uiState.value.wallet,
@@ -705,7 +879,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
       }.onSuccess {
         feedbackMessageFlow.value = "Redeemed $amountPoints PTS for $rewardTitle."
       }.onFailure { err ->
-        feedbackMessageFlow.value = err.message ?: "Redemption failed."
+        feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(err, "Redemption failed.")
       }
     }
   }
@@ -717,10 +891,13 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
   }
 
   fun requestDeletion(reason: String) {
-    viewModelScope.launch {
+    if (deletionSubmitJob?.isActive == true) return
+    deletionSubmitJob = viewModelScope.launch {
       runCatching { container.userWalletRepository.requestAccountDeletion(reason) }
         .onSuccess { feedbackMessageFlow.value = "Deletion request logged." }
-        .onFailure { feedbackMessageFlow.value = it.message ?: "Could not submit deletion request." }
+        .onFailure {
+          feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(it, "Could not submit deletion request.")
+        }
     }
   }
 
@@ -750,7 +927,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
         val totalText = EarningsEngine.formatUsdFromMicros(reward.adValueMicros)
         feedbackMessageFlow.value = "Ad completed! Credited +$shareText (10% of $totalText ad value)."
       }.onFailure { err ->
-        feedbackMessageFlow.value = err.message ?: "Unable to record ad completion reward."
+        feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(err, "Unable to record ad completion reward.")
       }
     }
   }
@@ -760,7 +937,8 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     amountMicros: Long,
     onSuccess: () -> Unit = {},
   ) {
-    viewModelScope.launch {
+    if (withdrawalSubmitJob?.isActive == true) return
+    withdrawalSubmitJob = viewModelScope.launch {
       val name = uiState.value.userProfile?.displayName
         ?: uiState.value.firebaseUser?.displayName
         ?: "Shopper"
@@ -774,7 +952,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
         feedbackMessageFlow.value = "Binance USDT BEP-20 withdrawal ($formatted) submitted for review."
         onSuccess()
       }.onFailure { err ->
-        feedbackMessageFlow.value = err.message ?: "Could not submit USDT withdrawal."
+        feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(err, "Could not submit USDT withdrawal.")
       }
     }
   }
@@ -784,7 +962,9 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     viewModelScope.launch {
       runCatching { container.adminRepository.reviewPayoutRequest(request, newStatus, adminNotes) }
         .onSuccess { feedbackMessageFlow.value = "Payout marked ${newStatus.name}." }
-        .onFailure { feedbackMessageFlow.value = it.message ?: "Payout update failed." }
+        .onFailure {
+          feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(it, "Payout update failed.")
+        }
     }
   }
 
@@ -805,7 +985,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
       }.onSuccess {
         feedbackMessageFlow.value = "USDT BEP-20 withdrawal marked ${newStatus.name}."
       }.onFailure { err ->
-        feedbackMessageFlow.value = err.message ?: "USDT withdrawal update failed."
+        feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(err, "USDT withdrawal update failed.")
       }
     }
   }
@@ -814,7 +994,9 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     viewModelScope.launch {
       runCatching { container.adminRepository.updateUserAccountStatus(targetUserId, newStatus, reason) }
         .onSuccess { feedbackMessageFlow.value = "User account updated to $newStatus." }
-        .onFailure { feedbackMessageFlow.value = it.message ?: "Could not update user status." }
+        .onFailure {
+          feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(it, "Could not update user status.")
+        }
     }
   }
 
@@ -822,7 +1004,9 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     viewModelScope.launch {
       runCatching { container.adminRepository.adminCreditBonusPoints(targetUserId, bonusPoints, reason) }
         .onSuccess { feedbackMessageFlow.value = "+$bonusPoints PTS credited to user wallet." }
-        .onFailure { feedbackMessageFlow.value = it.message ?: "Could not credit bonus points." }
+        .onFailure {
+          feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(it, "Could not credit bonus points.")
+        }
     }
   }
 
@@ -830,7 +1014,9 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     viewModelScope.launch {
       runCatching { container.adminRepository.approveReceiptAndCredit(receipt, rewardPoints) }
         .onSuccess { feedbackMessageFlow.value = "Receipt approved & +$rewardPoints PTS credited." }
-        .onFailure { feedbackMessageFlow.value = it.message ?: "Approval failed." }
+        .onFailure {
+          feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(it, "Approval failed.")
+        }
     }
   }
 
@@ -838,7 +1024,9 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     viewModelScope.launch {
       runCatching { container.adminRepository.rejectReceipt(receipt, reason) }
         .onSuccess { feedbackMessageFlow.value = "Receipt rejected with audit log." }
-        .onFailure { feedbackMessageFlow.value = it.message ?: "Rejection failed." }
+        .onFailure {
+          feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(it, "Rejection failed.")
+        }
     }
   }
 
@@ -855,7 +1043,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
       }.onSuccess {
         feedbackMessageFlow.value = "Campaign '$title' published."
       }.onFailure {
-        feedbackMessageFlow.value = it.message ?: "Campaign creation failed."
+        feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(it, "Campaign creation failed.")
       }
     }
   }
@@ -864,7 +1052,9 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     viewModelScope.launch {
       runCatching { container.adminRepository.updateCampaignStatus(campaign, newStatus) }
         .onSuccess { feedbackMessageFlow.value = "Campaign updated to ${newStatus.name}." }
-        .onFailure { feedbackMessageFlow.value = it.message ?: "Campaign update failed." }
+        .onFailure {
+          feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(it, "Campaign update failed.")
+        }
     }
   }
 
@@ -872,7 +1062,9 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     viewModelScope.launch {
       runCatching { container.adminRepository.verifyProductRecord(product) }
         .onSuccess { feedbackMessageFlow.value = "${product.name} marked Verified Merchant." }
-        .onFailure { feedbackMessageFlow.value = it.message ?: "Verification failed." }
+        .onFailure {
+          feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(it, "Verification failed.")
+        }
     }
   }
 
@@ -880,7 +1072,9 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     viewModelScope.launch {
       runCatching { container.adminRepository.completeDeletionRequest(request) }
         .onSuccess { feedbackMessageFlow.value = "Deletion request marked COMPLETED." }
-        .onFailure { feedbackMessageFlow.value = it.message ?: "Update failed." }
+        .onFailure {
+          feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(it, "Update failed.")
+        }
     }
   }
 
@@ -888,7 +1082,9 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     viewModelScope.launch {
       runCatching { container.adminRepository.reverseTransaction(tx, reason) }
         .onSuccess { feedbackMessageFlow.value = "Transaction reversed with audit entry." }
-        .onFailure { feedbackMessageFlow.value = it.message ?: "Reversal failed." }
+        .onFailure {
+          feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(it, "Reversal failed.")
+        }
     }
   }
 

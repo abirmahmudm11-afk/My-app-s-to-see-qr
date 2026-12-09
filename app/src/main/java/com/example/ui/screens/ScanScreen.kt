@@ -41,13 +41,19 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -74,6 +80,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Paid
@@ -130,6 +137,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -241,6 +249,7 @@ fun ScanScreen(
   var showIdleTip by remember { mutableStateOf(false) }
   var manualCode by remember(scanContext?.barcodeValue) { mutableStateOf(scanContext?.barcodeValue ?: "") }
   var manualError by remember { mutableStateOf<String?>(null) }
+  var cameraUnavailableReason by remember(hasCameraPermission) { mutableStateOf<String?>(null) }
 
   val feedbackPlayer = remember(context) { BarcodeFeedbackPlayer(context.applicationContext) }
   var soundFeedbackEnabled by remember(scanBeepEnabled) { mutableStateOf(scanBeepEnabled) }
@@ -336,9 +345,7 @@ fun ScanScreen(
       }
       if (adPayload != null) {
         lastAutoRewardedPulseSeq = detectionPulseSeq
-        if (!reducedMotion) {
-          delay(350L)
-        }
+        delay(if (reducedMotion) 250L else 850L)
         onWatchRewardedAdForScan(adPayload.first, adPayload.second)
       }
     }
@@ -443,40 +450,49 @@ fun ScanScreen(
     }
   }
 
-  Box(modifier = Modifier.fillMaxSize()) {
-  Column(
+  BoxWithConstraints(
     modifier = Modifier
       .fillMaxSize()
       .background(ViewfinderVoid),
   ) {
-    // Clean Optical Viewfinder Header
+  val useTwoPane = maxWidth >= 600.dp && (maxHeight < 580.dp || maxWidth >= 820.dp)
+  val isCompactWidth = maxWidth < 360.dp
+  val availableHeight = maxHeight
+
+  val headerSection: @Composable () -> Unit = {
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 16.dp, vertical = 10.dp),
+        .padding(
+          horizontal = if (useTwoPane) 14.dp else 16.dp,
+          vertical = if (useTwoPane) 8.dp else 10.dp,
+        ),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
-            text = "QR & Barcode Scanner",
+            text = if (isCompactWidth) "Scanner" else "QR & Barcode Scanner",
             style = MaterialTheme.typography.titleLarge,
             color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Text(
-              text = "Scan to unlock +10% ad share",
+              text = if (isCompactWidth) "+10% ad share" else "Scan to unlock +10% ad share",
               style = MaterialTheme.typography.bodySmall,
               color = ViewfinderMuted,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
             )
             Surface(
               modifier = Modifier
@@ -497,6 +513,8 @@ fun ScanScreen(
                   text = EarningsEngine.formatUsdFromMicros(earningsBalanceMicros),
                   style = TabularDataStyle.copy(fontWeight = FontWeight.Bold, fontSize = MaterialTheme.typography.labelSmall.fontSize),
                   color = SignalIndigoDark,
+                  maxLines = 1,
+                  softWrap = false,
                 )
               }
             }
@@ -530,29 +548,10 @@ fun ScanScreen(
             )
           }
           AnimatedIconButton(
-            onClick = {
-              photoPickerLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-              )
-            },
-            modifier = Modifier.testTag("scanner_photo_icon_button"),
-          ) {
-            Icon(Icons.Rounded.PhotoLibrary, contentDescription = "Scan from photo", tint = Color.White)
-          }
-          AnimatedIconButton(
             onClick = onOpenHistory,
             modifier = Modifier.testTag("scanner_history_button"),
           ) {
             Icon(Icons.Rounded.History, contentDescription = "Scan History", tint = Color.White)
-          }
-          AnimatedIconButton(
-            onClick = {
-              manualError = null
-              showManualDialog = true
-            },
-            modifier = Modifier.testTag("scanner_manual_icon_button"),
-          ) {
-            Icon(Icons.Rounded.Edit, contentDescription = "Enter GTIN manually", tint = Color.White)
           }
         }
       }
@@ -595,24 +594,24 @@ fun ScanScreen(
         }
       }
     }
+  }
 
+  val viewfinderSection: @Composable (Modifier) -> Unit = { boxModifier ->
     // Optical Viewfinder Viewport
     Box(
-      modifier = Modifier
-        .weight(1f)
-        .fillMaxWidth()
-        .padding(horizontal = 14.dp)
+      modifier = boxModifier
         .clip(RoundedCornerShape(16.dp))
         .background(Color.Black),
       contentAlignment = Alignment.Center,
     ) {
-      if (hasCameraPermission) {
+      if (hasCameraPermission && cameraUnavailableReason == null) {
         CameraView(
           lifecycleOwner = lifecycleOwner,
           scanner = mlKitScanner,
           analysisExecutor = analysisExecutor,
           paused = uiState !is ScannerUiState.Idle,
           onCameraBound = { cam ->
+            cameraUnavailableReason = null
             boundCamera = cam
             hasFlashUnit = cam.cameraInfo.hasFlashUnit()
             val zoomState = cam.cameraInfo.zoomState.value
@@ -622,13 +621,62 @@ fun ScanScreen(
             }
           },
           onZoomRatioChanged = { zoomRatio = it },
+          onCameraUnavailable = { reason ->
+            cameraUnavailableReason = reason
+          },
           onBarcodeDetected = { raw, format ->
             scannerViewModel.processScannedBarcode(raw, format, fromCamera = true)
           },
         )
+      } else if (hasCameraPermission && cameraUnavailableReason != null) {
+        Column(
+          modifier = Modifier
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp)
+            .testTag("camera_unavailable_state"),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Icon(
+            Icons.Rounded.CameraAlt,
+            contentDescription = null,
+            tint = ReticleAmber,
+            modifier = Modifier.size(38.dp),
+          )
+          Text(
+            text = "Camera Hardware Unavailable",
+            style = MaterialTheme.typography.titleMedium,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+          )
+          Text(
+            text = cameraUnavailableReason.orEmpty(),
+            style = MaterialTheme.typography.bodySmall,
+            color = ViewfinderMuted,
+            textAlign = TextAlign.Center,
+          )
+          AnimatedButton(
+            onClick = {
+              photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+              )
+            },
+            colors = ButtonDefaults.buttonColors(
+              containerColor = SignalIndigo,
+              contentColor = Color.White,
+            ),
+            shape = RoundedCornerShape(10.dp),
+          ) {
+            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Scan from Photo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+        }
       } else {
         Column(
-          modifier = Modifier.padding(24.dp),
+          modifier = Modifier
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -642,11 +690,13 @@ fun ScanScreen(
             text = "Camera Access Required",
             style = MaterialTheme.typography.titleLarge,
             color = Color.White,
+            textAlign = TextAlign.Center,
           )
           Text(
             text = "Enable camera permission for live scanning, or pick a photo or enter a barcode below.",
             style = MaterialTheme.typography.bodySmall,
             color = ViewfinderMuted,
+            textAlign = TextAlign.Center,
           )
           AnimatedButton(
             onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
@@ -663,9 +713,9 @@ fun ScanScreen(
       }
 
       val isProcessingScan = isDecodingPhoto || uiState is ScannerUiState.LookingUp
-      val isLiveScanning = hasCameraPermission && uiState is ScannerUiState.Idle && !isDecodingPhoto
+      val isLiveScanning = hasCameraPermission && cameraUnavailableReason == null && uiState is ScannerUiState.Idle && !isDecodingPhoto
 
-      if (hasCameraPermission || uiState !is ScannerUiState.Idle || isDecodingPhoto) {
+      if ((hasCameraPermission && cameraUnavailableReason == null) || uiState !is ScannerUiState.Idle || isDecodingPhoto) {
         ScanningReticleOverlay(
           isLiveScanning = isLiveScanning,
           isProcessingScan = isProcessingScan,
@@ -750,7 +800,7 @@ fun ScanScreen(
         )
       }
 
-      if (hasCameraPermission) {
+      if (hasCameraPermission && cameraUnavailableReason == null) {
 
         // Floating 1x / 2x Zoom Toggle Pill
         if (maxZoomRatio > 1.2f) {
@@ -843,6 +893,8 @@ fun ScanScreen(
               text = lockLabel,
               style = TabularDataStyle.copy(fontSize = MaterialTheme.typography.labelMedium.fontSize),
               color = Color.White,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
@@ -902,6 +954,8 @@ fun ScanScreen(
                     text = "Looking up ${lookupState.barcode}",
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                   Text(
                     text = lookupState.format.label,
@@ -915,12 +969,17 @@ fun ScanScreen(
         }
       }
     }
+  }
 
-    // Bottom Action Bar
+  val controlsSection: @Composable () -> Unit = {
+    // Bottom / Side Action Controls
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 16.dp, vertical = 10.dp),
+        .padding(
+          horizontal = if (useTwoPane) 14.dp else 16.dp,
+          vertical = if (useTwoPane) 8.dp else 10.dp,
+        ),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Row(
@@ -965,6 +1024,8 @@ fun ScanScreen(
           }
         }
 
+        Spacer(Modifier.width(8.dp))
+
         Surface(
           color = if (autoRewardedAdOnScan) SignalIndigo.copy(alpha = 0.25f) else ViewfinderSurface,
           shape = RoundedCornerShape(999.dp),
@@ -993,6 +1054,8 @@ fun ScanScreen(
               text = if (autoRewardedAdOnScan) "Auto-Ad On" else "Auto-Ad Off",
               style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
               color = if (autoRewardedAdOnScan) Color.White else ViewfinderMuted,
+              maxLines = 1,
+              softWrap = false,
             )
           }
         }
@@ -1009,14 +1072,20 @@ fun ScanScreen(
           },
           modifier = Modifier
             .weight(1f)
+            .height(48.dp)
             .testTag("scanner_manual_entry_button"),
-          shape = RoundedCornerShape(10.dp),
+          shape = RoundedCornerShape(12.dp),
           border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
-          contentPadding = PaddingValues(vertical = 10.dp),
+          contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
         ) {
           Icon(Icons.Rounded.Edit, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("Manual GTIN", color = Color.White)
+          Spacer(Modifier.width(5.dp))
+          Text(
+            text = if (isCompactWidth) "GTIN" else "Manual GTIN",
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
         }
         AnimatedOutlinedButton(
           onClick = {
@@ -1026,10 +1095,11 @@ fun ScanScreen(
           },
           modifier = Modifier
             .weight(1f)
+            .height(48.dp)
             .testTag("scanner_photo_button"),
-          shape = RoundedCornerShape(10.dp),
+          shape = RoundedCornerShape(12.dp),
           border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
-          contentPadding = PaddingValues(vertical = 10.dp),
+          contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
         ) {
           Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(5.dp))
@@ -1039,16 +1109,74 @@ fun ScanScreen(
           onClick = onOpenQrGenerator,
           modifier = Modifier
             .weight(1f)
+            .height(48.dp)
             .testTag("scanner_qr_generator_button"),
-          shape = RoundedCornerShape(10.dp),
+          shape = RoundedCornerShape(12.dp),
           border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
-          contentPadding = PaddingValues(vertical = 10.dp),
+          contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
         ) {
           Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(5.dp))
-          Text("Create QR", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text(
+            text = if (isCompactWidth) "QR" else "Create QR",
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
         }
       }
+    }
+  }
+
+  if (useTwoPane) {
+    Row(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      viewfinderSection(
+        Modifier
+          .weight(1.15f)
+          .fillMaxHeight(),
+      )
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxHeight()
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.SpaceBetween,
+      ) {
+        headerSection()
+        controlsSection()
+      }
+    }
+  } else if (availableHeight < 580.dp) {
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .verticalScroll(rememberScrollState()),
+    ) {
+      headerSection()
+      viewfinderSection(
+        Modifier
+          .height(240.dp)
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp),
+      )
+      controlsSection()
+    }
+  } else {
+    Column(modifier = Modifier.fillMaxSize()) {
+      headerSection()
+      viewfinderSection(
+        Modifier
+          .weight(1f)
+          .heightIn(min = 200.dp)
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp),
+      )
+      controlsSection()
     }
   }
 
@@ -1058,7 +1186,10 @@ fun ScanScreen(
       showManualDialog = false
     }
     Box(
-      modifier = Modifier.fillMaxSize(),
+      modifier = Modifier
+        .fillMaxSize()
+        .navigationBarsPadding()
+        .imePadding(),
       contentAlignment = Alignment.Center,
     ) {
       Box(
@@ -1076,8 +1207,9 @@ fun ScanScreen(
       Surface(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(24.dp)
+          .padding(20.dp)
           .widthIn(max = 420.dp)
+          .verticalScroll(rememberScrollState())
           .pointerInput(Unit) { detectTapGestures {} },
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -1196,6 +1328,9 @@ fun ScanScreen(
         modifier = Modifier
           .fillMaxWidth()
           .widthIn(max = 640.dp)
+          .heightIn(max = availableHeight * 0.88f)
+          .navigationBarsPadding()
+          .imePadding()
           .background(
             MaterialTheme.colorScheme.surface,
             RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -1269,16 +1404,33 @@ fun ScanScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                if (state.product.imageUrl.isNotBlank()) {
-                  AsyncImage(
-                    model = state.product.imageUrl,
-                    contentDescription = state.product.name,
-                    modifier = Modifier
-                      .size(64.dp)
-                      .clip(RoundedCornerShape(12.dp))
-                      .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentScale = ContentScale.Crop,
-                  )
+                Box(
+                  modifier = Modifier
+                    .size(68.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(
+                      1.dp,
+                      MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                      RoundedCornerShape(12.dp),
+                    ),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  if (state.product.imageUrl.isNotBlank()) {
+                    AsyncImage(
+                      model = state.product.imageUrl,
+                      contentDescription = state.product.name,
+                      modifier = Modifier.fillMaxSize(),
+                      contentScale = ContentScale.Crop,
+                    )
+                  } else {
+                    Icon(
+                      imageVector = Icons.Rounded.Inventory2,
+                      contentDescription = state.product.name,
+                      tint = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(30.dp),
+                    )
+                  }
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                   Text(state.product.name, style = MaterialTheme.typography.titleLarge)
@@ -1308,12 +1460,13 @@ fun ScanScreen(
                 state.apiMetadata.ecoscoreGrade.isNotBlank() ||
                 state.product.category.isNotBlank()
               ) {
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                   modifier = Modifier
                     .fillMaxWidth()
                     .testTag("scanner_off_metadata_row"),
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  verticalAlignment = Alignment.CenterVertically,
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                   if (state.apiMetadata.nutriscoreGrade.isNotBlank()) {
                     Surface(
@@ -1427,6 +1580,7 @@ fun ScanScreen(
                     .weight(1.35f)
                     .testTag("scanner_copy_to_clipboard_button"),
                   shape = RoundedCornerShape(10.dp),
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 ) {
                   Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                   Spacer(Modifier.width(6.dp))
@@ -1446,6 +1600,7 @@ fun ScanScreen(
                     .weight(0.85f)
                     .testTag("scanner_share_result_button"),
                   shape = RoundedCornerShape(10.dp),
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 ) {
                   Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                   Spacer(Modifier.width(6.dp))
@@ -1460,12 +1615,15 @@ fun ScanScreen(
               Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AnimatedOutlinedButton(
                   onClick = { scannerViewModel.resetScanner() },
-                  modifier = Modifier.weight(1f),
-                  shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
+                  shape = RoundedCornerShape(12.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp),
                 ) {
                   Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                   Spacer(Modifier.width(4.dp))
-                  Text("Scan Next")
+                  Text("Scan Next", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 AnimatedButton(
                   onClick = {
@@ -1473,10 +1631,13 @@ fun ScanScreen(
                     scannerViewModel.resetScanner()
                     onOpenProductDetail(code)
                   },
-                  modifier = Modifier.weight(1f),
-                  shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
+                  shape = RoundedCornerShape(12.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp),
                 ) {
-                  Text("Inspect Item")
+                  Text("Inspect Item", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
               }
             }
@@ -1542,8 +1703,10 @@ fun ScanScreen(
                 },
                 modifier = Modifier
                   .weight(1.35f)
+                  .height(48.dp)
                   .testTag("scanner_copy_to_clipboard_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
               ) {
                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -1555,8 +1718,10 @@ fun ScanScreen(
                 },
                 modifier = Modifier
                   .weight(0.85f)
+                  .height(48.dp)
                   .testTag("scanner_share_result_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
               ) {
                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -1570,10 +1735,13 @@ fun ScanScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
               AnimatedOutlinedButton(
                 onClick = { scannerViewModel.resetScanner() },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
               ) {
-                Text("Scan Again")
+                Text("Scan Again", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
               AnimatedButton(
                 onClick = {
@@ -1581,12 +1749,15 @@ fun ScanScreen(
                   scannerViewModel.resetScanner()
                   onOpenProductDetail(code)
                 },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
               ) {
                 Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Add Product")
+                Text("Add Product", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
             }
           }
@@ -1735,8 +1906,10 @@ fun ScanScreen(
                 },
                 modifier = Modifier
                   .weight(1.35f)
+                  .height(48.dp)
                   .testTag("scanner_copy_to_clipboard_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
               ) {
                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -1752,8 +1925,10 @@ fun ScanScreen(
                 },
                 modifier = Modifier
                   .weight(0.85f)
+                  .height(48.dp)
                   .testTag("scanner_share_result_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
               ) {
                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -1798,38 +1973,85 @@ fun ScanScreen(
               adLoadState = adLoadState,
               onClick = { onWatchRewardedAdForScan("QR_SCAN", state.url) },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              AnimatedOutlinedButton(
-                onClick = { scannerViewModel.resetScanner() },
-                shape = RoundedCornerShape(10.dp),
-              ) {
-                Text("Dismiss")
-              }
-              if (!state.embeddedBarcode.isNullOrBlank()) {
-                AnimatedButton(
-                  onClick = { scannerViewModel.lookupEmbeddedBarcode(state.embeddedBarcode) },
-                  modifier = Modifier.weight(1f),
-                  shape = RoundedCornerShape(10.dp),
+            if (!state.embeddedBarcode.isNullOrBlank()) {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                  Text("Inspect GTIN")
+                  AnimatedButton(
+                    onClick = { scannerViewModel.lookupEmbeddedBarcode(state.embeddedBarcode) },
+                    modifier = Modifier
+                      .weight(1f)
+                      .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                  ) {
+                    Text("Inspect GTIN", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  }
+                  AnimatedButton(
+                    onClick = {
+                      val target = state.url
+                      scannerViewModel.resetScanner()
+                      runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                      }.onFailure {
+                        onShowMessage("No browser available to open URL.")
+                      }
+                    },
+                    modifier = Modifier
+                      .weight(1f)
+                      .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                  ) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Open Link", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  }
+                }
+                AnimatedOutlinedButton(
+                  onClick = { scannerViewModel.resetScanner() },
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                  shape = RoundedCornerShape(12.dp),
+                ) {
+                  Text("Dismiss", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
               }
-              AnimatedButton(
-                onClick = {
-                  val target = state.url
-                  scannerViewModel.resetScanner()
-                  runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
-                  }.onFailure {
-                    onShowMessage("No browser available to open URL.")
-                  }
-                },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
-              ) {
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Open Link")
+            } else {
+              Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AnimatedOutlinedButton(
+                  onClick = { scannerViewModel.resetScanner() },
+                  modifier = Modifier
+                    .weight(0.85f)
+                    .height(48.dp),
+                  shape = RoundedCornerShape(12.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp),
+                ) {
+                  Text("Dismiss", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                AnimatedButton(
+                  onClick = {
+                    val target = state.url
+                    scannerViewModel.resetScanner()
+                    runCatching {
+                      context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                    }.onFailure {
+                      onShowMessage("No browser available to open URL.")
+                    }
+                  },
+                  modifier = Modifier
+                    .weight(1.15f)
+                    .height(48.dp),
+                  shape = RoundedCornerShape(12.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp),
+                ) {
+                  Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text("Open Link", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
               }
             }
           }
@@ -1905,8 +2127,10 @@ fun ScanScreen(
                 },
                 modifier = Modifier
                   .weight(1.35f)
+                  .height(48.dp)
                   .testTag("scanner_copy_to_clipboard_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
               ) {
                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -1918,8 +2142,10 @@ fun ScanScreen(
                 },
                 modifier = Modifier
                   .weight(0.85f)
+                  .height(48.dp)
                   .testTag("scanner_share_result_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
               ) {
                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -1933,10 +2159,13 @@ fun ScanScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
               AnimatedOutlinedButton(
                 onClick = { scannerViewModel.resetScanner() },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
               ) {
-                Text("Dismiss")
+                Text("Dismiss", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
               AnimatedButton(
                 onClick = {
@@ -1945,10 +2174,13 @@ fun ScanScreen(
                   onShowMessage("Promo '$hint' applied to receipt claim.")
                   onOpenRewardsOrPromo(state.campaignHint)
                 },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
               ) {
-                Text("Claim Promo")
+                Text("Claim Promo", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
             }
           }
@@ -2000,8 +2232,10 @@ fun ScanScreen(
                 },
                 modifier = Modifier
                   .weight(1.35f)
+                  .height(48.dp)
                   .testTag("scanner_copy_to_clipboard_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
               ) {
                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -2017,8 +2251,10 @@ fun ScanScreen(
                 },
                 modifier = Modifier
                   .weight(0.85f)
+                  .height(48.dp)
                   .testTag("scanner_share_result_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
               ) {
                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -2031,8 +2267,10 @@ fun ScanScreen(
             )
             AnimatedButton(
               onClick = { scannerViewModel.resetScanner() },
-              modifier = Modifier.fillMaxWidth(),
-              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+              shape = RoundedCornerShape(12.dp),
             ) {
               Text("Dismiss")
             }
@@ -2081,8 +2319,10 @@ fun ScanScreen(
                 },
                 modifier = Modifier
                   .weight(1.35f)
+                  .height(48.dp)
                   .testTag("scanner_copy_to_clipboard_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
               ) {
                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -2094,8 +2334,10 @@ fun ScanScreen(
                 },
                 modifier = Modifier
                   .weight(0.85f)
+                  .height(48.dp)
                   .testTag("scanner_share_result_button"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
               ) {
                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -2112,8 +2354,10 @@ fun ScanScreen(
                 scannerViewModel.resetScanner()
                 onOpenEarnings()
               },
-              modifier = Modifier.fillMaxWidth(),
-              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+              shape = RoundedCornerShape(12.dp),
             ) {
               Text("Open Cashout")
             }
@@ -2143,17 +2387,23 @@ fun ScanScreen(
                   scannerViewModel.resetScanner()
                   showManualDialog = true
                 },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
               ) {
-                Text("Enter Manually")
+                Text("Enter Manually", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
               AnimatedButton(
                 onClick = { scannerViewModel.resetScanner() },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
               ) {
-                Text("Try Again")
+                Text("Try Again", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
             }
           }

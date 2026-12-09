@@ -10,6 +10,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -110,10 +111,10 @@ fun TutorialScreen(
         targetRoute = Routes.SCAN,
       ),
       TutorialStepContent(
-        badge = "STEP 2 · CATALOG & ROOM HISTORY",
+        badge = "STEP 2 · CATALOG & SCAN HISTORY",
         shortLabel = "History",
         title = "Instant Info & Offline Scan History",
-        summary = "Every scan looks up verified brand data, nutrition grade, and local prices—and saves automatically in Room.",
+        summary = "Every scan looks up verified brand data, nutrition grade, and local prices—and saves automatically on your device.",
         icon = Icons.Rounded.History,
         bullets = listOf(
           "Nutrition & ingredients load automatically from Open Food Facts.",
@@ -296,7 +297,9 @@ fun TutorialScreen(
 
         // Interactive Step Pill Strip
         Row(
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           steps.forEachIndexed { idx, step ->
@@ -304,7 +307,7 @@ fun TutorialScreen(
             val visited = idx < currentIndex
             Surface(
               modifier = Modifier
-                .weight(1f)
+                .widthIn(min = 78.dp)
                 .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(10.dp))
                 .clickable {
@@ -324,7 +327,7 @@ fun TutorialScreen(
               ),
             ) {
               Box(
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
               ) {
                 Text(
@@ -338,6 +341,7 @@ fun TutorialScreen(
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                   },
                   maxLines = 1,
+                  softWrap = false,
                   overflow = TextOverflow.Ellipsis,
                 )
               }
@@ -533,7 +537,7 @@ fun TutorialScreen(
         ) {
           Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(6.dp))
-          Text("Previous")
+          Text("Previous", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
 
         val isLastStep = currentIndex == steps.lastIndex
@@ -559,6 +563,9 @@ fun TutorialScreen(
           Text(
             text = if (isLastStep) "Finish Tutorial" else "Next Step",
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
           )
           Spacer(Modifier.width(6.dp))
           Icon(

@@ -46,10 +46,19 @@ class EarningsRepository(
   }
 
   fun observeEarningsWallet(userId: String): Flow<EarningsWallet> = callbackFlow {
+    val path = "users/$userId/earnings/summary"
     val reg = db.collection("users").document(userId).collection("earnings").document("summary")
       .addSnapshotListener { snap, error ->
         if (error != null) {
-          if (auth.currentUser?.uid == userId) close(error)
+          if (auth.currentUser?.uid == userId) {
+            close(
+              RuntimeException(
+                runCatching { FirestoreErrorHandler.handleFirestoreError(error, OperationType.GET, path, auth) }
+                  .exceptionOrNull()?.message ?: error.message,
+                error,
+              ),
+            )
+          }
           return@addSnapshotListener
         }
         val wallet = if (snap != null && snap.exists()) {
@@ -65,10 +74,19 @@ class EarningsRepository(
   }
 
   fun observeRewardedAdCompletions(userId: String): Flow<List<RewardedAdCompletion>> = callbackFlow {
+    val path = "users/$userId/ad_rewards"
     val reg = db.collection("users").document(userId).collection("ad_rewards")
       .addSnapshotListener { snap, error ->
         if (error != null) {
-          if (auth.currentUser?.uid == userId) close(error)
+          if (auth.currentUser?.uid == userId) {
+            close(
+              RuntimeException(
+                runCatching { FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, path, auth) }
+                  .exceptionOrNull()?.message ?: error.message,
+                error,
+              ),
+            )
+          }
           return@addSnapshotListener
         }
         val list = snap?.documents?.mapNotNull { doc ->
@@ -81,11 +99,20 @@ class EarningsRepository(
   }
 
   fun observeUserWithdrawals(userId: String): Flow<List<WithdrawalRequest>> = callbackFlow {
+    val path = "withdrawal_requests"
     val reg = db.collection("withdrawal_requests")
       .whereEqualTo("userId", userId)
       .addSnapshotListener { snap, error ->
         if (error != null) {
-          if (auth.currentUser?.uid == userId) close(error)
+          if (auth.currentUser?.uid == userId) {
+            close(
+              RuntimeException(
+                runCatching { FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, path, auth) }
+                  .exceptionOrNull()?.message ?: error.message,
+                error,
+              ),
+            )
+          }
           return@addSnapshotListener
         }
         val list = snap?.documents?.mapNotNull { doc ->
@@ -116,8 +143,8 @@ class EarningsRepository(
     } else {
       "QR_SCAN"
     }
-    val safeCurrency = currencyCode.trim().uppercase().take(6).ifEmpty { "USD" }
-    val safeUnitId = adUnitId.trim().take(128).ifEmpty { "ca-app-pub-5802460072817241/1598376798" }
+    val safeCurrency = currencyCode.trim().uppercase().take(6).let { if (it.length < 3) "USD" else it }
+    val safeUnitId = adUnitId.trim().take(128).ifEmpty { "rewarded_default" }
     val safeScannedCode = scannedCode.trim().take(128)
     val safeRewardType = rewardType.trim().take(64)
     val safeRewardAmount = rewardAmount.coerceIn(0, 100_000)
@@ -182,7 +209,7 @@ class EarningsRepository(
         RewardedAdCompletion(
           id = rewardRef.id,
           userId = uid,
-          adUnitId = safeAdValue.let { safeUnitId },
+          adUnitId = safeUnitId,
           triggerSource = safeTrigger,
           scannedCode = safeScannedCode,
           adValueMicros = safeAdValue,

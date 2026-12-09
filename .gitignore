@@ -9,8 +9,6 @@ dist-ssr
 *-debug.log
 *.jks
 my-upload-key*
-*.apk
-*.aab
 *.ap_
 *.dex
 *.class

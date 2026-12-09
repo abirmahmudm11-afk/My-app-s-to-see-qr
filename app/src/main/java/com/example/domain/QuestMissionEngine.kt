@@ -37,7 +37,7 @@ object QuestMissionEngine {
         subtitle = "Log 3 retail barcodes or QR items",
         currentStep = totalScans.coerceAtMost(3),
         targetStep = 3,
-        rewardHint = "Room + Cloud Sync",
+        rewardHint = "Device + Cloud Sync",
       ),
       ShopperMission(
         id = "catalog_discovery",

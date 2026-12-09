@@ -96,13 +96,13 @@ class ProductRepository(
 
     val (firestoreDoc, remoteResult) = coroutineScope {
       val fsDeferred = async {
-        withTimeoutOrNull(3_500L) { fetchCatalogFromFirestore(clean) }
+        withTimeoutOrNull(6_000L) { fetchCatalogFromFirestore(clean) }
       }
       val offDeferred = async {
         var failureMessage: String? = null
         var metadata = ProductApiMetadata()
         val product = try {
-          val response = withTimeoutOrNull(5_500L) { api.getProductByBarcode(clean) }
+          val response = withTimeoutOrNull(9_000L) { api.getProductByBarcode(clean) }
           if (response == null) {
             failureMessage = "Open Food Facts lookup timed out."
             null
@@ -158,7 +158,7 @@ class ProductRepository(
     if (existingCount >= 12 && !forceRefresh) return@withContext
 
     runCatching {
-      val response = withTimeoutOrNull(7_000L) {
+      val response = withTimeoutOrNull(10_000L) {
         api.searchProductsV2(searchTerms = null, sortBy = "unique_scans_n", pageSize = 24)
       }
       val liveProducts = response?.products
@@ -175,8 +175,12 @@ class ProductRepository(
 
     if (auth.currentUser != null) {
       runCatching {
-        val snap = withTimeoutOrNull(4_500L) {
-          db.collection("products_catalog").limit(20).get().await()
+        val snap = withTimeoutOrNull(6_500L) {
+          db.collection("products_catalog")
+            .whereIn("verificationStatus", listOf("VERIFIED_MERCHANT", "LICENSED_PROVIDER", "OPEN_FOOD_FACTS"))
+            .limit(20)
+            .get()
+            .await()
         }
         val firestoreProducts = snap?.documents?.mapNotNull { doc ->
           doc.toObject(CatalogProduct::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = doc.id)
@@ -191,7 +195,7 @@ class ProductRepository(
   suspend fun searchByCategory(categoryTag: String, fallbackKeyword: String): CatalogSearchResult = withContext(Dispatchers.IO) {
     var remoteError: String? = null
     val remoteList = try {
-      val v2 = withTimeoutOrNull(5_500L) {
+      val v2 = withTimeoutOrNull(9_000L) {
         api.searchProductsV2(
           searchTerms = null,
           categoriesTagsEn = categoryTag,
@@ -243,7 +247,7 @@ class ProductRepository(
 
     var remoteError: String? = null
     val remoteList = try {
-      val v2 = withTimeoutOrNull(5_000L) {
+      val v2 = withTimeoutOrNull(9_000L) {
         api.searchProductsV2(searchTerms = clean).products.mapNotNull { dto ->
           val code = dto.code?.trim().orEmpty()
           if (code.isEmpty()) null else mapOffDto(code, dto)
@@ -256,7 +260,7 @@ class ProductRepository(
           emptyList()
         }
         else -> {
-          withTimeoutOrNull(4_000L) {
+          withTimeoutOrNull(7_500L) {
             api.searchProducts(clean).products.mapNotNull { dto ->
               val code = dto.code?.trim().orEmpty()
               if (code.isEmpty()) null else mapOffDto(code, dto)
@@ -293,12 +297,21 @@ class ProductRepository(
       close()
       return@callbackFlow
     }
+    val path = "products_catalog/$barcode/price_history"
     val reg = db.collection("products_catalog").document(barcode)
       .collection("price_history")
       .addSnapshotListener { snap, error ->
         if (error != null) {
-          android.util.Log.w("ProductRepository", "observePriceHistory error: ${error.message}")
-          trySend(emptyList())
+          if (auth.currentUser != null) {
+            close(
+              RuntimeException(
+                runCatching {
+                  FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, path, auth)
+                }.exceptionOrNull()?.message ?: error.message,
+                error,
+              ),
+            )
+          }
           return@addSnapshotListener
         }
         val items = snap?.documents?.mapNotNull { doc ->
@@ -314,7 +327,7 @@ class ProductRepository(
     val cleanBarcode = product.barcode.trim()
     if (!isSafeId(cleanBarcode) || product.name.isBlank()) return@withContext
     val docRef = db.collection("products_catalog").document(cleanBarcode)
-    runCatching {
+    try {
       if (!docRef.get().await().exists()) {
         val status = if (product.verificationStatus == VerificationStatus.USER_SUBMITTED_UNVERIFIED.name) {
           VerificationStatus.USER_SUBMITTED_UNVERIFIED.name
@@ -340,6 +353,12 @@ class ProductRepository(
           ),
         ).await()
       }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      runCatching {
+        FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "products_catalog/$cleanBarcode", auth)
+      }
     }
   }
 
@@ -360,7 +379,7 @@ class ProductRepository(
 
     val dayStamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
     val historyCollection = db.collection("products_catalog").document(cleanBarcode).collection("price_history")
-    runCatching {
+    try {
       val existingIds = historyCollection.get().await().documents.map { it.id }.toSet()
       val batch = db.batch()
       var pendingWrites = 0
@@ -369,14 +388,16 @@ class ProductRepository(
         val priceCents = (offer.price * 100.0).roundToLong().coerceAtLeast(1L)
         val entryId = "ph_${dayStamp}_${storeSlug}_$priceCents".take(120)
         if (entryId !in existingIds && isSafeId(entryId)) {
+          val cleanCurrency = offer.currencyCode.trim().uppercase().take(3).let { if (it.length == 3) it else "USD" }
+          val cleanCountry = countryCode.trim().uppercase().take(6).let { if (it.length < 2) "US" else it }
           batch.set(
             historyCollection.document(entryId),
             hashMapOf(
               "barcode" to cleanBarcode.take(64),
               "storeName" to offer.storeName.trim().take(100),
               "price" to offer.price,
-              "currencyCode" to offer.currencyCode.trim().uppercase().take(3).ifEmpty { "USD" },
-              "countryCode" to countryCode.trim().uppercase().take(6).ifEmpty { "US" },
+              "currencyCode" to cleanCurrency,
+              "countryCode" to cleanCountry,
               "sourceProvider" to offer.sourceLabel.trim().ifEmpty { "Price Observation" }.take(80),
               "verified" to false,
               "recordedBy" to uid.take(128),
@@ -388,6 +409,12 @@ class ProductRepository(
       }
       if (pendingWrites > 0) {
         batch.commit().await()
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      runCatching {
+        FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "products_catalog/$cleanBarcode/price_history", auth)
       }
     }
   }
@@ -438,7 +465,7 @@ class ProductRepository(
         if (auth.currentUser == null || !isSafeId(clean)) return@async emptyList<ComparedOffer>()
         val regionDeferred = async {
           runCatching {
-            withTimeoutOrNull(3_500L) {
+            withTimeoutOrNull(6_000L) {
               db.collection("products_catalog").document(clean)
                 .collection("offers")
                 .whereEqualTo("countryCode", countryCode.uppercase().take(2))
@@ -456,7 +483,7 @@ class ProductRepository(
         }
         val globalDeferred = async {
           runCatching {
-            withTimeoutOrNull(3_500L) {
+            withTimeoutOrNull(6_000L) {
               db.collection("products_catalog").document(clean)
                 .collection("offers")
                 .whereEqualTo("countryCode", "GLOBAL")
@@ -492,7 +519,7 @@ class ProductRepository(
 
       val openPricesDeferred = async {
         try {
-          val response = withTimeoutOrNull(4_500L) { openPricesApi.getPricesByBarcode(productCode = clean) }
+          val response = withTimeoutOrNull(8_500L) { openPricesApi.getPricesByBarcode(productCode = clean) }
           if (response == null) {
             apiNotice = "Open Prices live lookup timed out; displaying retailer quotes."
             emptyList()
@@ -573,7 +600,11 @@ class ProductRepository(
     )
 
     try {
-      db.collection("products_catalog").document(cleanBarcode).set(payload).await()
+      val docRef = db.collection("products_catalog").document(cleanBarcode)
+      if (docRef.get().await().exists()) {
+        throw IllegalStateException("This barcode already exists in the catalog.")
+      }
+      docRef.set(payload).await()
       val created = CatalogProduct(
         id = cleanBarcode,
         barcode = cleanBarcode.take(64),
@@ -589,6 +620,8 @@ class ProductRepository(
       cachedProductDao.upsertAll(listOf(CachedProductEntity.fromCatalogProduct(created)))
       return created
     } catch (e: CancellationException) {
+      throw e
+    } catch (e: IllegalStateException) {
       throw e
     } catch (e: Exception) {
       FirestoreErrorHandler.handleFirestoreError(e, OperationType.CREATE, path, auth)
@@ -611,8 +644,8 @@ class ProductRepository(
 
     val path = "products_catalog/$cleanBarcode/offers"
     val cleanStore = storeName.trim().take(100)
-    val cleanCurrency = currencyCode.trim().uppercase().take(3)
-    val cleanCountry = countryCode.trim().uppercase().take(2)
+    val cleanCurrency = currencyCode.trim().uppercase().take(3).let { if (it.length == 3) it else "USD" }
+    val cleanCountry = countryCode.trim().uppercase().take(2).let { if (it.length == 2) it else "US" }
     val payload = hashMapOf<String, Any>(
       "barcode" to cleanBarcode.take(64),
       "storeName" to cleanStore,
@@ -658,7 +691,8 @@ class ProductRepository(
       if (!snap.exists()) null else snap.toObject(CatalogProduct::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = snap.id)
     } catch (e: CancellationException) {
       throw e
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+      runCatching { FirestoreErrorHandler.handleFirestoreError(e, OperationType.GET, path, auth) }
       null
     }
   }

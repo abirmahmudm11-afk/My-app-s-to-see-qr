@@ -28,6 +28,7 @@ import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -173,8 +174,14 @@ class RewardedAdController(
 
   fun preload(forceRetry: Boolean = false) {
     if (isDisposed || isRobolectricEnvironment()) return
-    if (loadedAd != null || _loadState.value is RewardedAdLoadState.Loading) return
-    if (!forceRetry && _loadState.value is RewardedAdLoadState.Showing) return
+    if (adUnitId.isBlank()) {
+      _loadState.value = RewardedAdLoadState.Unavailable("Rewarded ad unit ID not configured.")
+      return
+    }
+    if (loadedAd != null || _loadState.value is RewardedAdLoadState.Loading || _loadState.value is RewardedAdLoadState.Showing) {
+      return
+    }
+    if (!forceRetry && _loadState.value is RewardedAdLoadState.Unavailable) return
 
     AdMobSdkInitializer.initialize(appContext)
     _loadState.value = RewardedAdLoadState.Loading
@@ -369,6 +376,7 @@ fun RewardedAdButton(
     when (adLoadState) {
       is RewardedAdLoadState.Loading, is RewardedAdLoadState.Showing -> {
         CircularProgressIndicator(
+          color = LocalContentColor.current,
           modifier = Modifier.size(16.dp),
           strokeWidth = 2.dp,
         )
@@ -409,11 +417,21 @@ fun AdMobBannerSlot(
   val resolvedUnitId = remember(adUnitId, context) {
     adUnitId?.takeIf { it.isNotBlank() } ?: context.getString(R.string.admob_banner_unit_id)
   }
+  val rewardedUnitId = remember(context) {
+    context.getString(R.string.admob_rewarded_unit_id)
+  }
 
   var adLoaded by remember(resolvedUnitId) { mutableStateOf(false) }
   var adFailed by remember(resolvedUnitId) { mutableStateOf(false) }
 
-  if (isInspection || isTestEnv || adFailed) {
+  // Never request a Banner ad on a Rewarded ad unit ID (prevents ERROR_CODE_INVALID_REQUEST)
+  if (
+    isInspection ||
+    isTestEnv ||
+    adFailed ||
+    resolvedUnitId.isBlank() ||
+    (adUnitId == null && resolvedUnitId == rewardedUnitId)
+  ) {
     return
   }
 

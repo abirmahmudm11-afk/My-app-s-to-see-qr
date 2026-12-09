@@ -1,9 +1,16 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,6 +26,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,7 +43,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
@@ -60,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -67,6 +79,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -77,8 +90,12 @@ import com.example.ui.components.AnimatedButton
 import com.example.ui.components.AnimatedOutlinedButton
 import com.example.ui.components.AnimatedTextButton
 import com.example.ui.components.GlowingPillBadge
+import com.example.ui.components.MotionStaggeredEntrance
+import com.example.ui.components.atmosphericBackdrop
 import com.example.ui.theme.LocalExtendedColors
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.TabularDataStyle
+import kotlin.math.absoluteValue
 import kotlinx.coroutines.launch
 
 private data class OnboardingStepSpec(
@@ -98,6 +115,7 @@ fun OnboardingScreen(
   reducedMotion: Boolean,
   onComplete: (String) -> Unit,
   onContinueGuest: () -> Unit = {},
+  onContinueGuestWithCountry: (String) -> Unit = { onContinueGuest() },
 ) {
   val extended = LocalExtendedColors.current
   val scope = rememberCoroutineScope()
@@ -126,7 +144,7 @@ fun OnboardingScreen(
         metricLabel = "PAYOUT SHARE",
         metricValue = "10% Ad Value -> USD",
         icon = Icons.Rounded.PlayCircle,
-        drawableRes = R.drawable.img_auth_vault_light,
+        drawableRes = R.drawable.img_onboarding_hero_rewards,
       ),
       OnboardingStepSpec(
         tabLabel = "3. Withdraw",
@@ -136,7 +154,7 @@ fun OnboardingScreen(
         metricLabel = "MIN WITHDRAWAL",
         metricValue = "$1.00 USD (BEP-20)",
         icon = Icons.Rounded.CurrencyExchange,
-        drawableRes = R.drawable.img_auth_vault_light,
+        drawableRes = R.drawable.img_wallet_trophy,
       ),
     )
   }
@@ -146,28 +164,43 @@ fun OnboardingScreen(
   BoxWithConstraints(
     modifier = Modifier
       .fillMaxSize()
-      .background(MaterialTheme.colorScheme.background),
+      .atmosphericBackdrop(),
     contentAlignment = Alignment.Center,
   ) {
     val isWide = maxWidth >= 680.dp
-    val headlineSize = if (isWide) 36.sp else 30.sp
-    val headlineLineHeight = if (isWide) 42.sp else 35.sp
+    val isCompactWidth = maxWidth < 360.dp
+    val isCompactHeight = maxHeight < 640.dp
+    val horizontalPad = if (isCompactWidth) 14.dp else 20.dp
+    val headlineSize = when {
+      isWide -> 36.sp
+      isCompactWidth -> 26.sp
+      else -> 30.sp
+    }
+    val headlineLineHeight = when {
+      isWide -> 42.sp
+      isCompactWidth -> 31.sp
+      else -> 35.sp
+    }
+    val heroCardHeight = if (isCompactHeight) 132.dp else 176.dp
 
     Column(
       modifier = Modifier
-        .widthIn(max = 540.dp)
+        .widthIn(max = 560.dp)
         .fillMaxSize()
         .verticalScroll(rememberScrollState())
-        .padding(horizontal = 20.dp, vertical = 18.dp),
+        .navigationBarsPadding()
+        .imePadding()
+        .padding(horizontal = horizontalPad, vertical = 16.dp),
       verticalArrangement = Arrangement.SpaceBetween,
     ) {
       // Top Brand Header
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Row(
+          modifier = Modifier.weight(1f),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -179,24 +212,28 @@ fun OnboardingScreen(
           ) {
             Image(
               painter = painterResource(id = R.drawable.img_launcher_symbol),
-              contentDescription = "SCAN2MONEY",
+              contentDescription = "Scan2Money",
               modifier = Modifier.fillMaxSize(),
               contentScale = ContentScale.Crop,
             )
           }
-          Column {
+          Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "SCAN2MONEY",
+              text = "Scan2Money",
               style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.1.sp,
+                letterSpacing = 0.4.sp,
               ),
               color = MaterialTheme.colorScheme.onBackground,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
             Text(
               text = "${activeMarket.countryCode} · ${activeMarket.currencyCode}",
               style = TabularDataStyle.copy(fontSize = 11.sp),
               color = MaterialTheme.colorScheme.primary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
@@ -292,8 +329,17 @@ fun OnboardingScreen(
             .testTag("onboarding_pager"),
         ) { page ->
           val step = steps[page]
+          val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
+          val pageScale = if (reducedMotion) 1f else 1f - (pageOffset * 0.04f)
+          val pageAlpha = if (reducedMotion) 1f else 1f - (pageOffset * 0.25f)
           Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+              .fillMaxWidth()
+              .graphicsLayer {
+                scaleX = pageScale
+                scaleY = pageScale
+                alpha = pageAlpha
+              },
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, extended.cardBorder),
@@ -305,7 +351,7 @@ fun OnboardingScreen(
               Box(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .height(176.dp)
+                  .height(heroCardHeight)
                   .background(MaterialTheme.colorScheme.surface),
               ) {
                 Image(
@@ -368,18 +414,24 @@ fun OnboardingScreen(
                     modifier = Modifier
                       .fillMaxWidth()
                       .padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                   ) {
                     Text(
                       text = step.metricLabel,
                       style = MaterialTheme.typography.labelSmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                       text = step.metricValue,
                       style = TabularDataStyle.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
                       color = MaterialTheme.colorScheme.primary,
+                      textAlign = TextAlign.End,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f),
                     )
                   }
                 }
@@ -510,10 +562,7 @@ fun OnboardingScreen(
         }
 
         AnimatedTextButton(
-          onClick = {
-            onComplete(chosenCountryCode)
-            onContinueGuest()
-          },
+          onClick = { onContinueGuestWithCountry(chosenCountryCode) },
           modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
@@ -533,34 +582,44 @@ fun OnboardingScreen(
 @Composable
 fun AuthScreen(
   isSigningIn: Boolean,
+  authError: String? = null,
   onGoogleSignIn: () -> Unit,
+  onCancelSignIn: () -> Unit = {},
   onContinueGuest: () -> Unit,
 ) {
   val extended = LocalExtendedColors.current
+  val reducedMotion = LocalReducedMotion.current
 
   BoxWithConstraints(
     modifier = Modifier
       .fillMaxSize()
-      .background(MaterialTheme.colorScheme.background),
+      .atmosphericBackdrop(),
     contentAlignment = Alignment.Center,
   ) {
     val isWide = maxWidth >= 680.dp
+    val isCompactWidth = maxWidth < 360.dp
+    val isCompactHeight = maxHeight < 640.dp
+    val horizontalPad = if (isCompactWidth) 14.dp else 20.dp
+    val vaultCardHeight = if (isCompactHeight) 128.dp else 168.dp
 
     Column(
       modifier = Modifier
-        .widthIn(max = 540.dp)
+        .widthIn(max = 560.dp)
         .fillMaxSize()
         .verticalScroll(rememberScrollState())
-        .padding(horizontal = 20.dp, vertical = 20.dp),
+        .navigationBarsPadding()
+        .imePadding()
+        .padding(horizontal = horizontalPad, vertical = 18.dp),
       verticalArrangement = Arrangement.SpaceBetween,
     ) {
       // Top Bar
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Row(
+          modifier = Modifier.weight(1f),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -572,18 +631,20 @@ fun AuthScreen(
           ) {
             Image(
               painter = painterResource(id = R.drawable.img_launcher_symbol),
-              contentDescription = "SCAN2MONEY",
+              contentDescription = "Scan2Money",
               modifier = Modifier.fillMaxSize(),
               contentScale = ContentScale.Crop,
             )
           }
           Text(
-            text = "SCAN2MONEY",
+            text = "Scan2Money",
             style = MaterialTheme.typography.titleMedium.copy(
               fontWeight = FontWeight.Bold,
-              letterSpacing = 1.1.sp,
+              letterSpacing = 0.4.sp,
             ),
             color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
 
@@ -593,24 +654,25 @@ fun AuthScreen(
         )
       }
 
-      Spacer(Modifier.height(16.dp))
+      Spacer(Modifier.height(14.dp))
 
       // Hero Vault Card + Headline
-      Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Surface(
-          modifier = Modifier.fillMaxWidth(),
-          shape = RoundedCornerShape(22.dp),
-          color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, extended.cardBorder),
-        ) {
+      MotionStaggeredEntrance(index = 0) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, extended.cardBorder),
+          ) {
           Box(
             modifier = Modifier
               .fillMaxWidth()
-              .height(168.dp),
+              .height(vaultCardHeight),
           ) {
             Image(
               painter = painterResource(id = R.drawable.img_auth_vault_light),
-              contentDescription = "SCAN2MONEY Encrypted Cloud Vault",
+              contentDescription = "Scan2Money Encrypted Cloud Vault",
               modifier = Modifier.fillMaxSize(),
               contentScale = ContentScale.Crop,
             )
@@ -637,6 +699,8 @@ fun AuthScreen(
                   text = "Protected by Google Sign-In",
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
               }
             }
@@ -654,8 +718,16 @@ fun AuthScreen(
               }
             },
             style = MaterialTheme.typography.displayLarge.copy(
-              fontSize = if (isWide) 36.sp else 30.sp,
-              lineHeight = if (isWide) 42.sp else 35.sp,
+              fontSize = when {
+                isWide -> 36.sp
+                isCompactWidth -> 26.sp
+                else -> 30.sp
+              },
+              lineHeight = when {
+                isWide -> 42.sp
+                isCompactWidth -> 31.sp
+                else -> 35.sp
+              },
               letterSpacing = (-0.7).sp,
             ),
           )
@@ -697,17 +769,54 @@ fun AuthScreen(
           }
         }
       }
+      }
 
-      Spacer(Modifier.height(18.dp))
+      Spacer(Modifier.height(16.dp))
 
       // Sign-In & Guest Action Dock
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        AnimatedVisibility(
+          visible = !authError.isNullOrBlank(),
+          enter = fadeIn(tween(if (reducedMotion) 0 else 180)) + expandVertically(),
+          exit = fadeOut(tween(if (reducedMotion) 0 else 140)) + shrinkVertically(),
+        ) {
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("auth_error_banner"),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.errorContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = authError.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+        }
+
         AnimatedButton(
           onClick = onGoogleSignIn,
           enabled = !isSigningIn,
           modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(54.dp)
             .testTag("google_sign_in_button"),
           shape = RoundedCornerShape(16.dp),
           colors = ButtonDefaults.buttonColors(
@@ -715,30 +824,74 @@ fun AuthScreen(
             contentColor = MaterialTheme.colorScheme.onPrimary,
           ),
         ) {
-          if (isSigningIn) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(18.dp),
-              strokeWidth = 2.dp,
-              color = MaterialTheme.colorScheme.onPrimary,
-            )
-            Spacer(Modifier.width(10.dp))
+          AnimatedContent(
+            targetState = isSigningIn,
+            transitionSpec = {
+              val dur = if (reducedMotion) 0 else 180
+              fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
+            },
+            label = "googleSignInButtonState",
+          ) { connecting ->
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center,
+            ) {
+              if (connecting) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(18.dp),
+                  strokeWidth = 2.dp,
+                  color = MaterialTheme.colorScheme.onPrimary,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                  text = "Connecting Google Account...",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              } else {
+                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                  text = if (authError.isNullOrBlank()) "Continue with Google" else "Retry Google Sign-In",
+                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+        }
+
+        AnimatedVisibility(
+          visible = isSigningIn,
+          enter = fadeIn(tween(if (reducedMotion) 0 else 160)) + expandVertically(),
+          exit = fadeOut(tween(if (reducedMotion) 0 else 120)) + shrinkVertically(),
+        ) {
+          AnimatedTextButton(
+            onClick = onCancelSignIn,
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp)
+              .testTag("cancel_google_sign_in_button"),
+          ) {
+            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
-              text = "Connecting Google Account...",
-              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            )
-          } else {
-            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(
-              text = "Continue with Google",
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+              text = "Cancel Google Sign-In",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+              color = MaterialTheme.colorScheme.error,
             )
           }
         }
 
         AnimatedOutlinedButton(
-          onClick = onContinueGuest,
-          enabled = !isSigningIn,
+          onClick = {
+            if (isSigningIn) {
+              onCancelSignIn()
+            }
+            onContinueGuest()
+          },
           modifier = Modifier
             .fillMaxWidth()
             .height(50.dp)
@@ -750,6 +903,8 @@ fun AuthScreen(
             text = "Continue as Guest",
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
 

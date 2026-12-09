@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
@@ -244,7 +247,8 @@ fun AdminConsoleScreen(
         LazyColumn(
           modifier = Modifier
             .widthIn(max = 860.dp)
-            .fillMaxSize(),
+            .fillMaxSize()
+            .imePadding(),
           contentPadding = PaddingValues(16.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -292,7 +296,7 @@ fun AdminConsoleScreen(
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                      text = "Super Admins: abirmahmudm11@gmail.com (verified Google Sign-In)",
+                      text = "Super Admins: abirmahmudm11@gmail.com, altabmahmud172@gmail.com, m28044963@gmail.com",
                       style = MaterialTheme.typography.bodySmall,
                       color = MaterialTheme.colorScheme.secondary,
                     )
@@ -363,15 +367,20 @@ fun AdminConsoleScreen(
                         .fillMaxWidth()
                         .padding(14.dp),
                       verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.SpaceBetween,
+                      horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                       Column(modifier = Modifier.weight(1f)) {
                         Text("User: ${req.userId}", style = TabularDataStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${req.status} · ${req.reason}", style = MaterialTheme.typography.bodySmall)
                       }
                       if (req.status == "REQUESTED") {
-                        AnimatedButton(onClick = { onCompleteDeletion(req) }, shape = RoundedCornerShape(8.dp)) {
-                          Text("Complete")
+                        AnimatedButton(
+                          onClick = { onCompleteDeletion(req) },
+                          modifier = Modifier.height(44.dp),
+                          shape = RoundedCornerShape(10.dp),
+                          contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                          Text("Complete", maxLines = 1)
                         }
                       }
                     }
@@ -468,14 +477,19 @@ fun AdminConsoleScreen(
                       .fillMaxWidth()
                       .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                   ) {
                     Column(modifier = Modifier.weight(1f)) {
                       Text(product.name, style = MaterialTheme.typography.titleMedium)
                       Text("${product.brand} · ${product.barcode}", style = TabularDataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    AnimatedButton(onClick = { onVerifyProduct(product) }, shape = RoundedCornerShape(8.dp)) {
-                      Text("Verify")
+                    AnimatedButton(
+                      onClick = { onVerifyProduct(product) },
+                      modifier = Modifier.height(44.dp),
+                      shape = RoundedCornerShape(10.dp),
+                      contentPadding = PaddingValues(horizontal = 14.dp),
+                    ) {
+                      Text("Verify", maxLines = 1)
                     }
                   }
                 }
@@ -657,7 +671,10 @@ fun AdminConsoleScreen(
       },
       title = { Text("Credit Bonus to ${target.displayName}") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           OutlinedTextField(
             value = bonusPointsInput,
             onValueChange = {
@@ -715,7 +732,10 @@ fun AdminConsoleScreen(
       onDismissRequest = { inspectWalletUser = null },
       title = { Text("${target.displayName} Wallet") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           if (inspectWalletLoading) {
             Row(
               modifier = Modifier
@@ -861,32 +881,34 @@ private fun AdminUserCard(
           onClick = onCreditBonus,
           modifier = Modifier.weight(1f),
           shape = RoundedCornerShape(8.dp),
-          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+          contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
         ) {
           Icon(Icons.Rounded.AddCircle, contentDescription = null, modifier = Modifier.size(15.dp))
           Spacer(Modifier.width(4.dp))
-          Text("Credit", style = MaterialTheme.typography.labelMedium)
+          Text("Credit", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         AnimatedOutlinedButton(
           onClick = onInspectWallet,
           modifier = Modifier.weight(1f),
           shape = RoundedCornerShape(8.dp),
-          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+          contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
         ) {
           Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(15.dp))
           Spacer(Modifier.width(4.dp))
-          Text("Ledger", style = MaterialTheme.typography.labelMedium)
+          Text("Ledger", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         AnimatedOutlinedButton(
           onClick = onToggleSuspend,
           modifier = Modifier.weight(1f),
           shape = RoundedCornerShape(8.dp),
-          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+          contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
         ) {
           Text(
             text = if (isSuspended) "Reactivate" else "Suspend",
             style = MaterialTheme.typography.labelMedium,
             color = if (isSuspended) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
       }
@@ -953,24 +975,27 @@ private fun AdminPayoutCard(
             onClick = { onReview(request, PayoutStatus.REJECTED, noteInput) },
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
           ) {
-            Text("Reject", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+            Text("Reject", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
           if (status == PayoutStatus.PENDING) {
             AnimatedOutlinedButton(
               onClick = { onReview(request, PayoutStatus.APPROVED, noteInput) },
               modifier = Modifier.weight(1f),
               shape = RoundedCornerShape(8.dp),
+              contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
             ) {
-              Text("Approve", style = MaterialTheme.typography.labelSmall)
+              Text("Approve", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
           }
           AnimatedButton(
             onClick = { onReview(request, PayoutStatus.PAID, noteInput) },
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
           ) {
-            Text("Mark Paid", style = MaterialTheme.typography.labelSmall)
+            Text("Mark Paid", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         }
       }
@@ -1123,29 +1148,54 @@ private fun AdminUsdtWithdrawalCard(
           singleLine = true,
           modifier = Modifier.fillMaxWidth(),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           AnimatedOutlinedButton(
             onClick = { onReview(request, WithdrawalStatus.REJECTED, noteInput, txHashInput) },
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+              .weight(1f)
+              .height(44.dp),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
           ) {
-            Text("Reject", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+            Text(
+              text = "Reject",
+              color = MaterialTheme.colorScheme.error,
+              style = MaterialTheme.typography.labelSmall,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
           }
           if (status == WithdrawalStatus.PENDING) {
             AnimatedOutlinedButton(
               onClick = { onReview(request, WithdrawalStatus.APPROVED, noteInput, txHashInput) },
-              modifier = Modifier.weight(1f),
-              shape = RoundedCornerShape(8.dp),
+              modifier = Modifier
+                .weight(1f)
+                .height(44.dp),
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
             ) {
-              Text("Approve", style = MaterialTheme.typography.labelSmall)
+              Text(
+                text = "Approve",
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
           }
           AnimatedButton(
             onClick = { onReview(request, WithdrawalStatus.PAID, noteInput, txHashInput) },
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+              .weight(1f)
+              .height(44.dp),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
           ) {
-            Text("Mark Paid", style = MaterialTheme.typography.labelSmall)
+            Text(
+              text = "Mark Paid",
+              style = MaterialTheme.typography.labelSmall,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
           }
         }
       }

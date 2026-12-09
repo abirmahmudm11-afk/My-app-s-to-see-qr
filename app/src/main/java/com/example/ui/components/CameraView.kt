@@ -55,6 +55,7 @@ fun CameraView(
   throttleMs: Long = 110L,
   onCameraBound: (Camera) -> Unit = {},
   onZoomRatioChanged: (Float) -> Unit = {},
+  onCameraUnavailable: (String) -> Unit = {},
   onBarcodeDetected: (String, SupportedBarcodeFormat) -> Unit,
 ) {
   val context = LocalContext.current
@@ -106,6 +107,7 @@ fun CameraView(
   val latestOnBarcodeDetected by rememberUpdatedState(onBarcodeDetected)
   val latestOnZoomChanged by rememberUpdatedState(onZoomRatioChanged)
   val latestOnCameraBound by rememberUpdatedState(onCameraBound)
+  val latestOnCameraUnavailable by rememberUpdatedState(onCameraUnavailable)
   val isProcessingFrame = remember { AtomicBoolean(false) }
 
   DisposableEffect(lifecycleOwner, activeScanner, activeExecutor) {
@@ -152,6 +154,18 @@ fun CameraView(
             return@addListener
           }
           providerRef = cameraProvider
+          val selector = when {
+            runCatching { cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) }.getOrDefault(false) ->
+              CameraSelector.DEFAULT_BACK_CAMERA
+            runCatching { cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) }.getOrDefault(false) ->
+              CameraSelector.DEFAULT_FRONT_CAMERA
+            else -> null
+          }
+          if (selector == null) {
+            latestOnCameraUnavailable("No camera hardware detected on this device. Use Photo or Manual GTIN below.")
+            return@addListener
+          }
+
           val preview = Preview.Builder().build().also {
             it.surfaceProvider = previewView.surfaceProvider
           }
@@ -217,12 +231,14 @@ fun CameraView(
           cameraProvider.unbindAll()
           val camera = cameraProvider.bindToLifecycle(
             lifecycleOwner,
-            CameraSelector.DEFAULT_BACK_CAMERA,
+            selector,
             preview,
             imageAnalysis,
           )
           cameraRef = camera
           latestOnCameraBound(camera)
+        }.onFailure { err ->
+          latestOnCameraUnavailable(err.message ?: "Camera unavailable on this device. Use Photo or Manual GTIN below.")
         }
       },
       mainExecutor,

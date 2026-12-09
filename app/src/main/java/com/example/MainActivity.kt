@@ -2,6 +2,8 @@
 
 package com.example
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -12,15 +14,22 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,18 +38,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Paid
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Paid
@@ -71,12 +88,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -116,11 +135,13 @@ import com.example.ui.screens.TermsRulesScreen
 import com.example.ui.screens.TransactionDetailScreen
 import com.example.ui.screens.TutorialScreen
 import com.example.ui.theme.LocalAnimatedVisibilityScope
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.LocalSharedTransitionScope
 import com.example.ui.theme.Scan2MoneyTheme
 import com.example.ui.viewmodel.MainAppViewModel
 import com.example.ui.viewmodel.ProductDetailViewModel
 import com.example.ui.viewmodel.ScannerViewModel
+import com.example.workers.BackgroundWorkScheduler
 
 class MainActivity : ComponentActivity() {
   private val appContainer: AppContainer by lazy(LazyThreadSafetyMode.NONE) {
@@ -131,6 +152,7 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     AdMobSdkInitializer.initialize(applicationContext)
+    BackgroundWorkScheduler.schedulePeriodicSync(applicationContext)
     setContent {
       Scan2MoneyRoot(appContainer)
     }
@@ -148,7 +170,6 @@ private enum class RootStage {
   LOADING,
   ONBOARDING,
   AUTH,
-  TUTORIAL,
   MAIN,
 }
 
@@ -162,7 +183,6 @@ private fun Scan2MoneyRoot(container: AppContainer) {
   val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
   var forceAuthModal by remember { mutableStateOf(false) }
-  var pendingTutorialRoute by remember { mutableStateOf<String?>(null) }
 
   val rewardedAdController = rememberRewardedAdController()
   val rewardedAdLoadState by rewardedAdController.loadState.collectAsStateWithLifecycle()
@@ -195,8 +215,12 @@ private fun Scan2MoneyRoot(container: AppContainer) {
     }
   }
 
-  LaunchedEffect(uiState.preferencesLoaded) {
-    if (uiState.preferencesLoaded) {
+  LaunchedEffect(
+    uiState.preferencesLoaded,
+    uiState.preferences.onboardingCompleted,
+    uiState.preferences.guestMode,
+  ) {
+    if (uiState.preferencesLoaded && uiState.preferences.onboardingCompleted && !uiState.preferences.guestMode) {
       mainViewModel.attemptAutoSignIn(activityContext)
     }
   }
@@ -234,14 +258,13 @@ private fun Scan2MoneyRoot(container: AppContainer) {
   val rootStage = when {
     !uiState.preferencesLoaded -> RootStage.LOADING
     !uiState.preferences.onboardingCompleted -> RootStage.ONBOARDING
-    forceAuthModal || (uiState.firebaseUser == null && !uiState.preferences.guestMode) -> RootStage.AUTH
-    !uiState.preferences.tutorialCompleted -> RootStage.TUTORIAL
+    uiState.firebaseUser == null && !uiState.preferences.guestMode -> RootStage.AUTH
     else -> RootStage.MAIN
   }
 
   val isDarkTheme = uiState.preferences.darkThemeEnabled
   LaunchedEffect(isDarkTheme) {
-    val hostActivity = activityContext as? ComponentActivity
+    val hostActivity = activityContext.findComponentActivity()
     if (hostActivity != null) {
       runCatching {
         val barStyle = if (isDarkTheme) {
@@ -267,8 +290,12 @@ private fun Scan2MoneyRoot(container: AppContainer) {
     AnimatedContent(
       targetState = rootStage,
       transitionSpec = {
-        val dur = if (reducedMotion) 0 else 200
-        fadeIn(tween(dur, easing = FastOutSlowInEasing))
+        val dur = if (reducedMotion) 0 else 240
+        (fadeIn(tween(dur, easing = FastOutSlowInEasing)) +
+          scaleIn(
+            initialScale = if (reducedMotion) 1f else 0.97f,
+            animationSpec = tween(dur, easing = FastOutSlowInEasing),
+          ))
           .togetherWith(fadeOut(tween(dur / 2)))
       },
       label = "rootStageTransition",
@@ -326,6 +353,7 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                 reducedMotion = reducedMotion,
                 onComplete = { country -> mainViewModel.completeOnboarding(country) },
                 onContinueGuest = { mainViewModel.enterGuestMode() },
+                onContinueGuestWithCountry = { country -> mainViewModel.enterGuestMode(country) },
               )
             }
           }
@@ -343,36 +371,12 @@ private fun Scan2MoneyRoot(container: AppContainer) {
             ) {
               AuthScreen(
                 isSigningIn = uiState.isSigningIn,
+                authError = uiState.authError,
                 onGoogleSignIn = { mainViewModel.signInWithGoogle(activityContext) },
+                onCancelSignIn = { mainViewModel.cancelSignIn() },
                 onContinueGuest = {
                   forceAuthModal = false
                   mainViewModel.enterGuestMode()
-                },
-              )
-            }
-          }
-        }
-
-        RootStage.TUTORIAL -> {
-          BackHandler {
-            mainViewModel.setTutorialCompleted(true)
-          }
-          Scaffold(
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            contentWindowInsets = WindowInsets.safeDrawing,
-          ) { padding ->
-            Box(
-              modifier = Modifier
-                .padding(padding)
-                .fillMaxSize(),
-            ) {
-              TutorialScreen(
-                reducedMotion = reducedMotion,
-                onBack = { mainViewModel.setTutorialCompleted(true) },
-                onComplete = { mainViewModel.setTutorialCompleted(true) },
-                onLaunchRoute = { target ->
-                  pendingTutorialRoute = target
-                  mainViewModel.setTutorialCompleted(true)
                 },
               )
             }
@@ -410,16 +414,6 @@ private fun Scan2MoneyRoot(container: AppContainer) {
               }
             }
 
-            LaunchedEffect(pendingTutorialRoute) {
-              val target = pendingTutorialRoute ?: return@LaunchedEffect
-              pendingTutorialRoute = null
-              if (target in topLevelRoutes) {
-                navigateTopLevel(target)
-              } else {
-                navController.navigate(target)
-              }
-            }
-
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
               val useNavRail = maxWidth >= 600.dp
 
@@ -439,7 +433,11 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                 Scaffold(
                   modifier = Modifier.weight(1f),
                   snackbarHost = { SnackbarHost(snackbarHostState) },
-                  contentWindowInsets = WindowInsets.safeDrawing,
+                  contentWindowInsets = if (useNavRail && showTopNavigation) {
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End)
+                  } else {
+                    WindowInsets.safeDrawing
+                  },
                   bottomBar = {
                     if (!useNavRail && showTopNavigation) {
                       AdaptiveBottomNavigationBar(
@@ -452,14 +450,27 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                 ) { innerPadding ->
                   val motionDur = if (reducedMotion) 0 else 220
                   val tabDur = if (reducedMotion) 0 else 150
-                  SharedTransitionLayout {
-                    CompositionLocalProvider(LocalSharedTransitionScope provides this@SharedTransitionLayout) {
-                      NavHost(
-                        navController = navController,
-                        startDestination = Routes.HOME,
-                        modifier = Modifier
-                          .fillMaxSize()
-                          .padding(innerPadding),
+                  Column(
+                    modifier = Modifier
+                      .fillMaxSize()
+                      .padding(innerPadding)
+                      .imePadding(),
+                  ) {
+                    AnimatedVisibility(visible = uiState.cloudSyncError != null && uiState.firebaseUser != null) {
+                      CloudSyncErrorBanner(
+                        syncError = uiState.cloudSyncError.orEmpty(),
+                        onRetry = { mainViewModel.retryCloudSync() },
+                        onDismiss = { mainViewModel.clearCloudSyncError() },
+                      )
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                      SharedTransitionLayout {
+                        CompositionLocalProvider(LocalSharedTransitionScope provides this@SharedTransitionLayout) {
+                          NavHost(
+                            navController = navController,
+                            startDestination = Routes.HOME,
+                            modifier = Modifier.fillMaxSize(),
                         enterTransition = {
                           val bothTabs = initialState.destination.route in topLevelRoutes &&
                             targetState.destination.route in topLevelRoutes
@@ -532,9 +543,10 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                           CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
                             DiscoverScreen(
                               uiState = uiState,
+                              onQueryChange = { q -> mainViewModel.updateCatalogSearchQuery(q) },
                               onSearch = { q -> mainViewModel.searchCatalog(q) },
-                              onSelectCategory = { tag, fallback ->
-                                mainViewModel.filterCatalogCategory(tag, fallback)
+                              onSelectCategory = { tag, fallback, label ->
+                                mainViewModel.filterCatalogCategory(tag, fallback, label)
                               },
                               onRefreshCatalog = { mainViewModel.refreshLiveCatalog() },
                               onOpenProduct = { barcode -> navController.navigate(Routes.productDetail(barcode)) },
@@ -858,8 +870,44 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                           )
                         }
                       }
+                        }
+                      }
                     }
                   }
+                }
+              }
+            }
+          }
+
+          if (forceAuthModal && uiState.firebaseUser == null) {
+            BackHandler {
+              mainViewModel.cancelSignIn()
+              forceAuthModal = false
+            }
+            androidx.compose.material3.Surface(
+              modifier = Modifier.fillMaxSize(),
+              color = MaterialTheme.colorScheme.background,
+            ) {
+              Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                contentWindowInsets = WindowInsets.safeDrawing,
+              ) { modalPadding ->
+                Box(
+                  modifier = Modifier
+                    .padding(modalPadding)
+                    .fillMaxSize(),
+                ) {
+                  AuthScreen(
+                    isSigningIn = uiState.isSigningIn,
+                    authError = uiState.authError,
+                    onGoogleSignIn = { mainViewModel.signInWithGoogle(activityContext) },
+                    onCancelSignIn = { mainViewModel.cancelSignIn() },
+                    onContinueGuest = {
+                      mainViewModel.cancelSignIn()
+                      forceAuthModal = false
+                      mainViewModel.enterGuestMode()
+                    },
+                  )
                 }
               }
             }
@@ -882,9 +930,19 @@ private fun AdaptiveBottomNavigationBar(
       containerColor = MaterialTheme.colorScheme.surface,
       tonalElevation = 0.dp,
     ) {
+      val reducedMotion = LocalReducedMotion.current
       tabs.forEachIndexed { idx, tab ->
         val selected = currentRoute == tab.route || (currentRoute == Routes.DISCOVER && idx == 0)
         val isScanTab = tab.route == Routes.SCAN
+        val iconScale by animateFloatAsState(
+          targetValue = if (selected && !reducedMotion) 1.12f else 1f,
+          animationSpec = if (reducedMotion) {
+            snap()
+          } else {
+            spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium)
+          },
+          label = "bottomNavScale_$idx",
+        )
         NavigationBarItem(
           selected = selected,
           onClick = { onSelectTab(tab.route) },
@@ -892,21 +950,24 @@ private fun AdaptiveBottomNavigationBar(
           icon = {
             if (isScanTab && !selected) {
               androidx.compose.material3.Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
               ) {
                 Icon(
                   imageVector = tab.selectedIcon,
                   contentDescription = tab.label,
                   tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp).size(20.dp),
+                  modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).size(22.dp),
                 )
               }
             } else {
               Icon(
                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                 contentDescription = tab.label,
+                modifier = Modifier.graphicsLayer {
+                  scaleX = iconScale
+                  scaleY = iconScale
+                },
               )
             }
           },
@@ -914,7 +975,9 @@ private fun AdaptiveBottomNavigationBar(
             Text(
               text = tab.label,
               maxLines = 1,
+              softWrap = false,
               overflow = TextOverflow.Ellipsis,
+              fontSize = 11.sp,
               fontWeight = if (selected || isScanTab) FontWeight.Bold else FontWeight.Medium,
             )
           },
@@ -939,10 +1002,11 @@ private fun AdaptiveNavigationRail(
 ) {
   NavigationRail(
     containerColor = MaterialTheme.colorScheme.surface,
+    windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
     header = {
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(vertical = 12.dp),
+        modifier = Modifier.padding(vertical = 8.dp),
       ) {
         androidx.compose.material3.Surface(
           color = MaterialTheme.colorScheme.primaryContainer,
@@ -951,43 +1015,138 @@ private fun AdaptiveNavigationRail(
         ) {
           Icon(
             imageVector = Icons.Rounded.QrCodeScanner,
-            contentDescription = "SCAN2MONEY",
+            contentDescription = "Scan2Money",
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(8.dp).size(24.dp),
+            modifier = Modifier.padding(8.dp).size(22.dp),
           )
         }
       }
     },
   ) {
-    Spacer(Modifier.height(8.dp))
-    tabs.forEachIndexed { idx, tab ->
-      val selected = currentRoute == tab.route || (currentRoute == Routes.DISCOVER && idx == 0)
-      NavigationRailItem(
-        selected = selected,
-        onClick = { onSelectTab(tab.route) },
-        modifier = Modifier.testTag("nav_tab_${tab.label.lowercase()}"),
-        icon = {
-          Icon(
-            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-            contentDescription = tab.label,
-          )
-        },
-        label = {
-          Text(
-            text = tab.label,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-          )
-        },
-        colors = NavigationRailItemDefaults.colors(
-          selectedIconColor = MaterialTheme.colorScheme.primary,
-          selectedTextColor = MaterialTheme.colorScheme.primary,
-          indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-          unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-          unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
+    Column(
+      modifier = Modifier
+        .fillMaxHeight()
+        .verticalScroll(rememberScrollState()),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Spacer(Modifier.height(4.dp))
+      val reducedMotion = LocalReducedMotion.current
+      tabs.forEachIndexed { idx, tab ->
+        val selected = currentRoute == tab.route || (currentRoute == Routes.DISCOVER && idx == 0)
+        val iconScale by animateFloatAsState(
+          targetValue = if (selected && !reducedMotion) 1.12f else 1f,
+          animationSpec = if (reducedMotion) {
+            snap()
+          } else {
+            spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium)
+          },
+          label = "railNavScale_$idx",
+        )
+        val isScanTab = tab.route == Routes.SCAN
+        NavigationRailItem(
+          selected = selected,
+          onClick = { onSelectTab(tab.route) },
+          modifier = Modifier.testTag("nav_tab_${tab.label.lowercase()}"),
+          icon = {
+            if (isScanTab && !selected) {
+              androidx.compose.material3.Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+              ) {
+                Icon(
+                  imageVector = tab.selectedIcon,
+                  contentDescription = tab.label,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp).size(22.dp),
+                )
+              }
+            } else {
+              Icon(
+                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                contentDescription = tab.label,
+                modifier = Modifier.graphicsLayer {
+                  scaleX = iconScale
+                  scaleY = iconScale
+                },
+              )
+            }
+          },
+          label = {
+            Text(
+              text = tab.label,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
+              fontSize = 11.sp,
+              fontWeight = if (selected || isScanTab) FontWeight.Bold else FontWeight.Medium,
+            )
+          },
+          colors = NavigationRailItemDefaults.colors(
+            selectedIconColor = MaterialTheme.colorScheme.primary,
+            selectedTextColor = MaterialTheme.colorScheme.primary,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+            unselectedIconColor = if (isScanTab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = if (isScanTab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+          ),
+        )
+      }
+      Spacer(Modifier.height(8.dp))
+    }
+  }
+}
+
+private tailrec fun Context.findComponentActivity(): ComponentActivity? = when (this) {
+  is ComponentActivity -> this
+  is ContextWrapper -> baseContext.findComponentActivity()
+  else -> null
+}
+
+@Composable
+internal fun CloudSyncErrorBanner(
+  syncError: String,
+  onRetry: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  androidx.compose.material3.Surface(
+    color = MaterialTheme.colorScheme.errorContainer,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+    shape = RoundedCornerShape(10.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 12.dp, vertical = 6.dp)
+      .testTag("cloud_sync_error_banner"),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.CloudOff,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.error,
+        modifier = Modifier.size(18.dp),
       )
+      Text(
+        text = syncError,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.weight(1f),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+      androidx.compose.material3.TextButton(
+        onClick = onRetry,
+        modifier = Modifier.testTag("cloud_sync_retry_button"),
+      ) {
+        Text("Retry", color = MaterialTheme.colorScheme.error)
+      }
+      androidx.compose.material3.TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.testTag("cloud_sync_dismiss_button"),
+      ) {
+        Text("Hide", color = MaterialTheme.colorScheme.onErrorContainer)
+      }
     }
   }
 }

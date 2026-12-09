@@ -206,7 +206,7 @@ function renderStatusHtml() {
       </a>
     </div>
     <section class="specs">
-      <div><span>Package ID</span><code>com.aistudio.scan2money.k7m4px</code></div>
+      <div><span>Package ID</span><code>com.scanqrj</code></div>
       <div><span>Stack</span><code>Kotlin 2.1 • Compose M3 • CameraX • ML Kit</code></div>
       <div><span>Backend</span><code>Firebase Auth + Firestore</code></div>
       <div><span>ADB Install</span><code>adb install src/${apk ? apk.filename : 'scan2money-release.apk'}</code></div>

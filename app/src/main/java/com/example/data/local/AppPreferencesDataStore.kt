@@ -68,6 +68,17 @@ class AppPreferencesDataStore(private val context: Context) {
     }
   }
 
+  suspend fun completeOnboardingAndEnterGuest(countryCode: String?, languageCode: String?) {
+    context.dataStore.edit {
+      if (countryCode != null && languageCode != null) {
+        it[Keys.COUNTRY_CODE] = countryCode.uppercase().take(2)
+        it[Keys.LANGUAGE_CODE] = languageCode.lowercase().take(10)
+      }
+      it[Keys.ONBOARDING_COMPLETED] = true
+      it[Keys.GUEST_MODE] = true
+    }
+  }
+
   suspend fun setMarketingConsent(enabled: Boolean) {
     context.dataStore.edit { it[Keys.MARKETING_CONSENT] = enabled }
   }

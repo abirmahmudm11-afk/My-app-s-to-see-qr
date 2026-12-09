@@ -8,5 +8,5 @@
     <string name="about_tagline">Barcode &amp; QR Scanner • Cashback &amp; Ad Rewards</string>
     <string name="about_support_email" translatable="false">abirmahmudm11@gmail.com</string>
     <string name="about_privacy_title">Privacy Policy &amp; Data Safety</string>
-    <string name="about_privacy_subtitle">On-device ML Kit scanning, Firestore sync, AdMob &amp; account deletion</string>
+    <string name="about_privacy_subtitle">On-device ML Kit scanning, cloud sync, AdMob &amp; account deletion</string>
 </resources>

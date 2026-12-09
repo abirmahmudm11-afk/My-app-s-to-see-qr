@@ -172,7 +172,7 @@ service cloud.firestore {
              data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 100 &&
              (data.price is float || data.price is int) && data.price > 0 && data.price <= 1000000 &&
              data.currencyCode is string && data.currencyCode.size() == 3 &&
-             data.countryCode is string && data.countryCode.size() == 2 &&
+             data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 6 &&
              data.availabilityStatus in ['IN_STOCK', 'LIMITED', 'OUT_OF_STOCK', 'UNVERIFIED'] &&
              data.verified is bool &&
              data.offerUrl is string && data.offerUrl.size() <= 500 &&
@@ -583,14 +583,8 @@ service cloud.firestore {
       allow delete: if isValidId(barcode) && isAdmin();
 
       match /offers/{offerId} {
-        allow get: if isValidId(barcode) && isValidId(offerId) && isSignedIn() && (
-          existing().countryCode in ['US', 'GB', 'DE', 'JP', 'SG', 'CA', 'AU', 'FR', 'BD', 'GLOBAL'] ||
-          isAdmin()
-        );
-        allow list: if isValidId(barcode) && isSignedIn() && (
-          existing().countryCode in ['US', 'GB', 'DE', 'JP', 'SG', 'CA', 'AU', 'FR', 'BD', 'GLOBAL'] ||
-          isAdmin()
-        );
+        allow get: if isValidId(barcode) && isValidId(offerId) && isSignedIn();
+        allow list: if isValidId(barcode) && isSignedIn();
 
         allow create: if isValidId(barcode) &&
                          isValidId(offerId) &&

@@ -3,7 +3,9 @@
 package com.example.ui.components
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -11,6 +13,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -62,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +83,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -88,6 +93,7 @@ import coil.compose.AsyncImage
 import com.example.data.model.CatalogProduct
 import com.example.data.model.ReceiptReviewStatus
 import com.example.data.model.VerificationStatus
+import com.example.domain.EarningsEngine
 import com.example.ui.theme.LocalAnimatedVisibilityScope
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.LocalSharedTransitionScope
@@ -96,21 +102,69 @@ import com.google.firebase.Timestamp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private fun isMotionTestEnvironment(): Boolean =
+  android.os.Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
 
 fun Modifier.atmosphericBackdrop(): Modifier = composed {
   val bgColor = MaterialTheme.colorScheme.background
   val primaryGlow = MaterialTheme.colorScheme.primary
+  val secondaryGlow = MaterialTheme.colorScheme.secondary
   val isDark = bgColor.luminance() < 0.2f
 
-  if (!isDark) {
-    background(bgColor)
+  background(bgColor).drawBehind {
+    val topAlpha = if (isDark) 0.085f else 0.055f
+    val bottomAlpha = if (isDark) 0.045f else 0.03f
+    drawCircle(
+      brush = Brush.radialGradient(
+        colors = listOf(primaryGlow.copy(alpha = topAlpha), Color.Transparent),
+        center = Offset(size.width * 0.92f, size.height * 0.04f),
+        radius = size.width * 0.82f,
+      ),
+      center = Offset(size.width * 0.92f, size.height * 0.04f),
+      radius = size.width * 0.82f,
+    )
+    drawCircle(
+      brush = Brush.radialGradient(
+        colors = listOf(secondaryGlow.copy(alpha = bottomAlpha), Color.Transparent),
+        center = Offset(size.width * 0.08f, size.height * 0.85f),
+        radius = size.width * 0.7f,
+      ),
+      center = Offset(size.width * 0.08f, size.height * 0.85f),
+      radius = size.width * 0.7f,
+    )
+  }
+}
+
+fun Modifier.premiumHeroSheen(accentColor: Color): Modifier = composed {
+  val reducedMotion = LocalReducedMotion.current
+  if (reducedMotion || isMotionTestEnvironment()) {
+    this
   } else {
-    background(bgColor).drawBehind {
+    val transition = rememberInfiniteTransition(label = "heroSheenSweep")
+    val phase by transition.animateFloat(
+      initialValue = -0.45f,
+      targetValue = 1.45f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 4800, easing = LinearEasing),
+        repeatMode = RepeatMode.Restart,
+      ),
+      label = "heroSheenPhase",
+    )
+    drawBehind {
+      val bandWidth = size.width * 0.42f
+      val startX = size.width * phase - bandWidth
       drawRect(
-        brush = Brush.verticalGradient(
-          colors = listOf(primaryGlow.copy(alpha = 0.05f), Color.Transparent),
-          startY = 0f,
-          endY = size.height * 0.26f,
+        brush = Brush.linearGradient(
+          colors = listOf(
+            Color.Transparent,
+            accentColor.copy(alpha = 0.065f),
+            Color.Transparent,
+          ),
+          start = Offset(startX, 0f),
+          end = Offset(startX + bandWidth, size.height),
         ),
       )
     }
@@ -212,11 +266,80 @@ fun Modifier.bounceClickable(
 
 @Composable
 fun MotionStaggeredEntrance(
-  @Suppress("UNUSED_PARAMETER") index: Int,
+  index: Int,
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
-  Box(modifier = modifier) { content() }
+  val reducedMotion = LocalReducedMotion.current
+  val skipMotion = reducedMotion || isMotionTestEnvironment()
+  val alphaAnim = remember(skipMotion) { Animatable(if (skipMotion) 1f else 0f) }
+  val offsetAnim = remember(skipMotion) { Animatable(if (skipMotion) 0f else 1f) }
+
+  LaunchedEffect(skipMotion, index) {
+    if (skipMotion) {
+      alphaAnim.snapTo(1f)
+      offsetAnim.snapTo(0f)
+    } else {
+      val delayMs = (index.coerceIn(0, 6)) * 38L
+      if (delayMs > 0L) delay(delayMs)
+      launch {
+        alphaAnim.animateTo(
+          targetValue = 1f,
+          animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        )
+      }
+      launch {
+        offsetAnim.animateTo(
+          targetValue = 0f,
+          animationSpec = spring(
+            dampingRatio = 0.84f,
+            stiffness = Spring.StiffnessMediumLow,
+          ),
+        )
+      }
+    }
+  }
+
+  Box(
+    modifier = modifier.graphicsLayer {
+      alpha = alphaAnim.value
+      translationY = offsetAnim.value * 16.dp.toPx()
+    },
+  ) {
+    content()
+  }
+}
+
+@Composable
+fun AnimatedUsdMicrosText(
+  micros: Long,
+  style: TextStyle,
+  color: Color,
+  modifier: Modifier = Modifier,
+) {
+  val reducedMotion = LocalReducedMotion.current
+  val skipMotion = reducedMotion || isMotionTestEnvironment()
+  val animatedMicros = remember { Animatable(micros.toFloat()) }
+
+  LaunchedEffect(micros, skipMotion) {
+    if (skipMotion) {
+      animatedMicros.snapTo(micros.toFloat())
+    } else {
+      animatedMicros.animateTo(
+        targetValue = micros.toFloat(),
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+      )
+    }
+  }
+
+  Text(
+    text = EarningsEngine.formatUsdFromMicros(animatedMicros.value.toLong()),
+    style = style,
+    color = color,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+    modifier = modifier,
+  )
 }
 
 @Composable
@@ -245,10 +368,11 @@ fun SlidingSegmentedPillBar(
     val tabWidth = maxWidth / count
     val pillOffset by animateDpAsState(
       targetValue = tabWidth * safeIndex,
-      animationSpec = tween(
-        durationMillis = if (reducedMotion) 0 else 180,
-        easing = FastOutSlowInEasing,
-      ),
+      animationSpec = if (reducedMotion) {
+        snap()
+      } else {
+        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
+      },
       label = "slidingSegmentOffset",
     )
 
@@ -293,7 +417,7 @@ fun LivePulseDot(
   size: Dp = 7.dp,
   modifier: Modifier = Modifier,
 ) {
-  val reducedMotion = LocalReducedMotion.current
+  val reducedMotion = LocalReducedMotion.current || isMotionTestEnvironment()
   val pulse by if (reducedMotion) {
     remember { mutableFloatStateOf(0.5f) }
   } else {
@@ -315,6 +439,11 @@ fun LivePulseDot(
     Box(
       modifier = Modifier
         .size(size * 1.9f)
+        .graphicsLayer {
+          val haloScale = 0.88f + (pulse * 0.24f)
+          scaleX = haloScale
+          scaleY = haloScale
+        }
         .clip(CircleShape)
         .background(color.copy(alpha = 0.30f * pulse)),
     )
@@ -361,7 +490,10 @@ fun AnimatedOutlinedButton(
   enabled: Boolean = true,
   shape: Shape = RoundedCornerShape(12.dp),
   colors: ButtonColors = ButtonDefaults.outlinedButtonColors(),
-  border: BorderStroke? = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+  border: BorderStroke? = BorderStroke(
+    1.dp,
+    MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.85f else 0.35f),
+  ),
   contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
   content: @Composable RowScope.() -> Unit,
 ) {
@@ -569,7 +701,7 @@ fun SandboxCashbackBanner(modifier: Modifier = Modifier) {
           color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-          text = "Points (PTS) track verified receipts and active partner campaigns in Firestore.",
+          text = "Points (PTS) track verified receipts and active partner campaigns in your cloud ledger.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -16,7 +16,9 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
@@ -41,51 +43,64 @@ class UserWalletRepository(
     val market = MarketConfig.findByCountry(countryCode)
     val userRef = db.collection("users").document(uid)
     val walletRef = userRef.collection("wallet").document("summary")
+    val earningsRef = userRef.collection("earnings").document("summary")
     try {
-      if (!userRef.get().await().exists()) {
-        userRef.set(
-          hashMapOf(
-            "userId" to uid,
-            "displayName" to displayName.trim().ifEmpty { "Shopper" }.take(80),
-            "preferredLanguage" to languageCode.lowercase().ifEmpty { market.defaultLanguage }.take(10),
-            "countryCode" to market.countryCode,
-            "currencyCode" to market.currencyCode,
-            "accountStatus" to "ACTIVE",
-            "marketingConsent" to false,
-            "darkThemeEnabled" to darkThemeEnabled,
-            "reducedMotionEnabled" to false,
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp(),
-          ),
-        ).await()
+      val (userExists, walletExists, earningsExists) = coroutineScope {
+        val uDeferred = async { userRef.get().await().exists() }
+        val wDeferred = async { walletRef.get().await().exists() }
+        val eDeferred = async { earningsRef.get().await().exists() }
+        Triple(uDeferred.await(), wDeferred.await(), eDeferred.await())
       }
-      if (!walletRef.get().await().exists()) {
-        walletRef.set(
-          hashMapOf(
-            "userId" to uid,
-            "unitCode" to "PTS",
-            "availablePoints" to 0L,
-            "pendingPoints" to 0L,
-            "redeemedPoints" to 0L,
-            "reversedPoints" to 0L,
-            "updatedAt" to FieldValue.serverTimestamp(),
-          ),
-        ).await()
-      }
-      val earningsRef = userRef.collection("earnings").document("summary")
-      if (!earningsRef.get().await().exists()) {
-        earningsRef.set(
-          hashMapOf(
-            "userId" to uid,
-            "currencyCode" to "USD",
-            "availableMicros" to 0L,
-            "lifetimeEarnedMicros" to 0L,
-            "pendingWithdrawalMicros" to 0L,
-            "withdrawnMicros" to 0L,
-            "adCompletionCount" to 0L,
-            "updatedAt" to FieldValue.serverTimestamp(),
-          ),
-        ).await()
+      if (!userExists || !walletExists || !earningsExists) {
+        val batch = db.batch()
+        if (!userExists) {
+          batch.set(
+            userRef,
+            hashMapOf(
+              "userId" to uid,
+              "displayName" to displayName.trim().ifEmpty { "Shopper" }.take(80),
+              "preferredLanguage" to languageCode.lowercase().ifEmpty { market.defaultLanguage }.take(10),
+              "countryCode" to market.countryCode,
+              "currencyCode" to market.currencyCode,
+              "accountStatus" to "ACTIVE",
+              "marketingConsent" to false,
+              "darkThemeEnabled" to darkThemeEnabled,
+              "reducedMotionEnabled" to false,
+              "createdAt" to FieldValue.serverTimestamp(),
+              "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+        }
+        if (!walletExists) {
+          batch.set(
+            walletRef,
+            hashMapOf(
+              "userId" to uid,
+              "unitCode" to "PTS",
+              "availablePoints" to 0L,
+              "pendingPoints" to 0L,
+              "redeemedPoints" to 0L,
+              "reversedPoints" to 0L,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+        }
+        if (!earningsExists) {
+          batch.set(
+            earningsRef,
+            hashMapOf(
+              "userId" to uid,
+              "currencyCode" to "USD",
+              "availableMicros" to 0L,
+              "lifetimeEarnedMicros" to 0L,
+              "pendingWithdrawalMicros" to 0L,
+              "withdrawnMicros" to 0L,
+              "adCompletionCount" to 0L,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+        }
+        batch.commit().await()
       }
     } catch (e: CancellationException) {
       throw e
