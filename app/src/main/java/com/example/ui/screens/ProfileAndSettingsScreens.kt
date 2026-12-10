@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
@@ -133,6 +134,7 @@ fun ProfileScreen(
   uiState: MainUiState,
   onOpenScanHistory: () -> Unit,
   onOpenQrGenerator: () -> Unit = {},
+  onOpenReferrals: () -> Unit = {},
   onOpenNotifications: () -> Unit,
   onOpenCountryLanguage: () -> Unit,
   onOpenPrivacy: () -> Unit,
@@ -146,7 +148,7 @@ fun ProfileScreen(
   onToggleAutoOpenQrUrls: (Boolean) -> Unit = {},
   onToggleScanBeep: (Boolean) -> Unit = {},
   onToggleDailyReminder: (Boolean, Int, Int) -> Unit = { _, _, _ -> },
-  onSendTestReminder: () -> Unit = {},
+  onSendReminderNow: () -> Unit = {},
   onShowMessage: (String) -> Unit = {},
   onSignIn: () -> Unit,
   onSignOut: () -> Unit,
@@ -330,6 +332,23 @@ fun ProfileScreen(
                 icon = Icons.Rounded.QrCode2,
                 title = "QR Code Generator",
                 subtitle = "Create and share scannable QR codes from text or URLs",
+              )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            Box(
+              modifier = Modifier
+                .clickable(onClick = onOpenReferrals)
+                .testTag("profile_referrals_row"),
+            ) {
+              val refSub = if (uiState.myReferralCode.isNotBlank()) {
+                "Code ${uiState.myReferralCode} · Invite friends & earn +50 PTS each"
+              } else {
+                "Sign in with Google to get your invite code (+50 PTS each)"
+              }
+              SettingsRowItem(
+                icon = Icons.Rounded.GroupAdd,
+                title = "Refer Friends & Earn",
+                subtitle = refSub,
               )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
@@ -621,7 +640,7 @@ fun ProfileScreen(
                 }
 
                 AnimatedOutlinedButton(
-                  onClick = onSendTestReminder,
+                  onClick = onSendReminderNow,
                   modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -630,7 +649,7 @@ fun ProfileScreen(
                 ) {
                   Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
                   Spacer(Modifier.width(8.dp))
-                  Text("Send Test Reminder Notification")
+                  Text("Send Reminder Notification")
                 }
               }
             }
@@ -1716,7 +1735,8 @@ fun PrivacySettingsScreen(
     LazyColumn(
       modifier = Modifier
         .widthIn(max = 860.dp)
-        .fillMaxSize(),
+        .fillMaxSize()
+        .imePadding(),
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -1728,9 +1748,9 @@ fun PrivacySettingsScreen(
       }
       item {
         Surface(
-          shape = RoundedCornerShape(14.dp),
+          shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Data Collection & Processing Summary", style = MaterialTheme.typography.titleMedium)
@@ -1759,9 +1779,9 @@ fun PrivacySettingsScreen(
       }
       item {
         Surface(
-          shape = RoundedCornerShape(14.dp),
+          shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
           Row(
             modifier = Modifier
@@ -1848,9 +1868,9 @@ fun TermsRulesScreen(onBack: () -> Unit) {
       }
       item {
         Surface(
-          shape = RoundedCornerShape(14.dp),
+          shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("1. Open Food Facts Attribution", style = MaterialTheme.typography.titleMedium)

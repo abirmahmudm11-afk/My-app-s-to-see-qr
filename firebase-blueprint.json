@@ -65,7 +65,7 @@
     },
     "RewardWallet": {
       "title": "RewardWallet",
-      "description": "User sandbox points wallet projection derived from verified ledger actions.",
+      "description": "User loyalty points wallet projection derived from verified ledger actions.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -74,6 +74,7 @@
         "pendingPoints": { "type": "integer" },
         "redeemedPoints": { "type": "integer" },
         "reversedPoints": { "type": "integer" },
+        "lastReferralClaimId": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -165,14 +166,14 @@
     },
     "Campaign": {
       "title": "Campaign",
-      "description": "Promotional sandbox reward campaign with country, barcode, and budget rules.",
+      "description": "Promotional loyalty reward campaign with country, barcode, and budget rules.",
       "type": "object",
       "properties": {
         "partnerId": { "type": "string" },
         "partnerName": { "type": "string" },
         "title": { "type": "string" },
         "terms": { "type": "string" },
-        "rewardType": { "type": "string", "enum": ["SANDBOX_POINTS"] },
+        "rewardType": { "type": "string", "enum": ["REWARD_POINTS"] },
         "rewardPoints": { "type": "integer" },
         "maxPerUser": { "type": "integer" },
         "budgetLimitPoints": { "type": "integer" },
@@ -347,7 +348,7 @@
         "userDisplayName": { "type": "string" },
         "rewardTitle": { "type": "string" },
         "pointsAmount": { "type": "integer" },
-        "payoutMethod": { "type": "string", "enum": ["GIFT_VOUCHER", "PAYPAL_SANDBOX", "BANK_SANDBOX"] },
+        "payoutMethod": { "type": "string", "enum": ["GIFT_VOUCHER", "PAYPAL", "BANK_TRANSFER"] },
         "destinationHandle": { "type": "string" },
         "status": { "type": "string", "enum": ["PENDING", "APPROVED", "PAID", "REJECTED"] },
         "adminNotes": { "type": "string" },
@@ -452,6 +453,46 @@
         "requestedAt",
         "updatedAt"
       ]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Unique shareable invite code mapped to an authenticated user's UID.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "ownerUserId": { "type": "string" },
+        "ownerDisplayName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerUserId", "ownerDisplayName", "createdAt"]
+    },
+    "ReferralClaim": {
+      "title": "ReferralClaim",
+      "description": "Zero-trust one-per-user referral claim crediting +50 PTS to referred user immediately and +50 PTS to referrer upon claim.",
+      "type": "object",
+      "properties": {
+        "referredUserId": { "type": "string" },
+        "referredDisplayName": { "type": "string" },
+        "referrerUserId": { "type": "string" },
+        "referrerDisplayName": { "type": "string" },
+        "referrerCode": { "type": "string" },
+        "referrerBonusPoints": { "type": "integer" },
+        "referredBonusPoints": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING_REFERRER_CLAIM", "CREDITED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "creditedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "referredUserId",
+        "referredDisplayName",
+        "referrerUserId",
+        "referrerDisplayName",
+        "referrerCode",
+        "referrerBonusPoints",
+        "referredBonusPoints",
+        "status",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -489,7 +530,7 @@
     },
     "/campaigns/{campaignId}": {
       "schema": { "$ref": "#/entities/Campaign" },
-      "description": "Promotional sandbox reward campaigns."
+      "description": "Promotional loyalty reward campaigns."
     },
     "/products_catalog/{barcode}": {
       "schema": { "$ref": "#/entities/CatalogProduct" },
@@ -522,6 +563,14 @@
     "/withdrawal_requests/{requestId}": {
       "schema": { "$ref": "#/entities/WithdrawalRequest" },
       "description": "Binance USDT BEP-20 withdrawal requests ($1.00 minimum) reviewed by admins."
+    },
+    "/referral_codes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Shareable user invite codes keyed by normalized S2M-* code."
+    },
+    "/referrals/{referredUid}": {
+      "schema": { "$ref": "#/entities/ReferralClaim" },
+      "description": "One referral claim per invited user UID tracking welcome and referrer bonus settlement."
     }
   }
 }

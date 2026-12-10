@@ -83,7 +83,8 @@ import com.example.ui.components.AnimatedOutlinedButton
 import com.example.ui.components.AnimatedTextButton
 import com.example.ui.components.GuestModeBanner
 import com.example.ui.components.ReceiptStatusBadge
-import com.example.ui.components.SandboxCashbackBanner
+import com.example.ui.components.ReferralHubCard
+import com.example.ui.components.VerifiedRewardsBanner
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SlidingSegmentedPillBar
 import com.example.ui.components.atmosphericBackdrop
@@ -110,10 +111,13 @@ fun RewardsScreen(
   onRequestPayout: (Long, String, PayoutMethod, String) -> Unit,
   onOpenTransaction: (String) -> Unit,
   onSignInRequested: () -> Unit,
+  onClaimReferralCode: (String) -> Unit = {},
+  onClaimPendingReferrals: () -> Unit = {},
+  onShowMessage: (String) -> Unit = {},
 ) {
   val vouchers = remember {
     listOf(
-      Triple("Grocery Partner Voucher", 100L, "$0 redemption fee · Instant payout ticket"),
+      Triple("Grocery Partner Voucher", 100L, "$0 redemption fee · Submitted for admin fulfillment"),
       Triple("Coffee Partner Credit", 250L, "$0 redemption fee · Verified partner pass"),
       Triple("Supermarket Bonus Tier", 500L, "$0 redemption fee · Priority partner reward"),
     )
@@ -125,7 +129,7 @@ fun RewardsScreen(
   var payoutHandleInput by remember(uiState.firebaseUser?.uid) {
     mutableStateOf(uiState.firebaseUser?.email ?: "")
   }
-  var selectedMethod by remember { mutableStateOf(PayoutMethod.PAYPAL_SANDBOX) }
+  var selectedMethod by remember { mutableStateOf(PayoutMethod.PAYPAL) }
   var payoutError by remember { mutableStateOf<String?>(null) }
   var ledgerFilter by remember { mutableStateOf("All") }
   val isSignedIn = uiState.firebaseUser != null
@@ -198,7 +202,7 @@ fun RewardsScreen(
       }
 
       item {
-        SandboxCashbackBanner()
+        VerifiedRewardsBanner()
       }
 
       if (!isSignedIn) {
@@ -269,6 +273,21 @@ fun RewardsScreen(
             },
           )
         }
+      }
+
+      item {
+        ReferralHubCard(
+          myReferralCode = uiState.myReferralCode,
+          userDisplayName = uiState.userProfile?.displayName ?: uiState.firebaseUser?.displayName,
+          isSignedIn = isSignedIn,
+          sentReferrals = uiState.sentReferrals,
+          claimedReferral = uiState.claimedReferral,
+          isClaimingReferral = uiState.isClaimingReferral,
+          onClaimCode = onClaimReferralCode,
+          onClaimPendingBonuses = onClaimPendingReferrals,
+          onSignInRequested = onSignInRequested,
+          onShowMessage = onShowMessage,
+        )
       }
 
       item { SectionHeader("Redeem Vouchers") }
@@ -469,9 +488,9 @@ fun RewardsScreen(
           SlidingSegmentedPillBar(
             options = methods.map { method ->
               when (method) {
-                PayoutMethod.PAYPAL_SANDBOX -> "PayPal"
+                PayoutMethod.PAYPAL -> "PayPal"
                 PayoutMethod.GIFT_VOUCHER -> "Voucher"
-                PayoutMethod.BANK_SANDBOX -> "Bank"
+                PayoutMethod.BANK_TRANSFER -> "Bank"
               }
             },
             selectedIndex = methods.indexOf(selectedMethod).coerceAtLeast(0),
@@ -839,9 +858,9 @@ private fun StyledEmptySectionCard(
   body: String,
 ) {
   Surface(
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
   ) {
     Row(
       modifier = Modifier
@@ -1023,9 +1042,9 @@ private fun TransactionRowCard(tx: RewardTransaction, onClick: () -> Unit) {
       .clip(RoundedCornerShape(12.dp))
       .clickable(onClick = onClick)
       .testTag("tx_row_${tx.id}"),
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
   ) {
     Row(
       modifier = Modifier.padding(14.dp),
@@ -1085,7 +1104,8 @@ fun ReceiptSubmissionScreen(
     LazyColumn(
       modifier = Modifier
         .widthIn(max = 860.dp)
-        .fillMaxSize(),
+        .fillMaxSize()
+        .imePadding(),
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -1101,8 +1121,8 @@ fun ReceiptSubmissionScreen(
       item {
         Surface(
           color = MaterialTheme.colorScheme.surface,
-          shape = RoundedCornerShape(12.dp),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          shape = RoundedCornerShape(16.dp),
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
           Row(
             modifier = Modifier.padding(14.dp),
@@ -1127,9 +1147,9 @@ fun ReceiptSubmissionScreen(
 
       item {
         Surface(
-          shape = RoundedCornerShape(16.dp),
+          shape = RoundedCornerShape(18.dp),
           color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(
@@ -1292,9 +1312,9 @@ fun TransactionDetailScreen(
         Text("Transaction not found in your wallet ledger.", style = MaterialTheme.typography.bodyMedium)
       } else {
         Surface(
-          shape = RoundedCornerShape(16.dp),
+          shape = RoundedCornerShape(18.dp),
           color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
           Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tx.sourceActivity, style = MaterialTheme.typography.headlineMedium)

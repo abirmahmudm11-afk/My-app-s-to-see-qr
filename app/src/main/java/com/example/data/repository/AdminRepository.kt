@@ -753,7 +753,7 @@ class AdminRepository(
           "partnerName" to partnerName.trim().take(100),
           "title" to title.trim().take(120),
           "terms" to terms.trim().take(1000),
-          "rewardType" to "SANDBOX_POINTS",
+          "rewardType" to "REWARD_POINTS",
           "rewardPoints" to rewardPoints.coerceIn(1L, 10_000L),
           "maxPerUser" to 3,
           "budgetLimitPoints" to 50_000L,

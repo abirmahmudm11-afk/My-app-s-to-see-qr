@@ -21,7 +21,7 @@ import java.util.Locale
 
 class DailyReminderReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
-    DailyReminderScheduler.postReminderNotification(context, isTest = false)
+    DailyReminderScheduler.postReminderNotification(context)
   }
 }
 
@@ -113,13 +113,12 @@ object DailyReminderScheduler {
     }
   }
 
-  fun sendTestReminderNotification(context: Context): Boolean =
-    postReminderNotification(context, isTest = true)
+  fun sendReminderNotificationNow(context: Context): Boolean =
+    postReminderNotification(context)
 
   @SuppressLint("MissingPermission")
   internal fun postReminderNotification(
     context: Context,
-    isTest: Boolean,
   ): Boolean {
     val appCtx = context.applicationContext
     if (!hasNotificationPermission(appCtx)) return false
@@ -136,12 +135,8 @@ object DailyReminderScheduler {
     )
 
     val dayIndex = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
-    val body = if (isTest) {
-      "Daily reminder preview: your Scan2Money reminder notifications are active."
-    } else {
-      REMINDER_MESSAGES[dayIndex % REMINDER_MESSAGES.size]
-    }
-    val title = if (isTest) "Scan2Money Reminder Active" else "Time for Your Daily Scan"
+    val body = REMINDER_MESSAGES[dayIndex % REMINDER_MESSAGES.size]
+    val title = "Time for Your Daily Scan"
 
     val notification = NotificationCompat.Builder(appCtx, CHANNEL_ID)
       .setSmallIcon(R.drawable.ic_notification_scan)

@@ -527,7 +527,7 @@ class ProductRepository(
             response.items.mapNotNull { item ->
               val price = item.price
               if (price != null && price > 0.0) {
-                val store = item.location?.osmName?.trim()?.takeIf { it.isNotEmpty() } ?: "Retail Store"
+                val store = item.location?.osmName?.trim()?.takeIf { it.isNotEmpty() } ?: "Local Merchant (Open Prices)"
                 val locationParts = listOfNotNull(
                   item.location?.osmAddressCity?.trim()?.takeIf { it.isNotEmpty() },
                   item.location?.osmAddressCountry?.trim()?.takeIf { it.isNotEmpty() },
@@ -706,11 +706,20 @@ class ProductRepository(
       .orEmpty()
     return ProductApiMetadata(
       quantity = dto.quantity?.trim().orEmpty(),
-      nutriscoreGrade = dto.nutriscoreGrade?.trim()?.uppercase().orEmpty(),
-      ecoscoreGrade = dto.ecoscoreGrade?.trim()?.uppercase().orEmpty(),
+      nutriscoreGrade = sanitizeScoreGrade(dto.nutriscoreGrade),
+      ecoscoreGrade = sanitizeScoreGrade(dto.ecoscoreGrade),
       stores = storesList,
       packaging = dto.packaging?.trim().orEmpty(),
     )
+  }
+
+  internal fun sanitizeScoreGrade(raw: String?): String {
+    val normalized = raw?.trim()?.uppercase().orEmpty()
+    return if (normalized in VALID_SCORE_GRADES) normalized else ""
+  }
+
+  private companion object {
+    val VALID_SCORE_GRADES = setOf("A", "B", "C", "D", "E", "A-PLUS", "A+")
   }
 
   private fun mapOffDto(barcode: String, dto: OpenFoodFactsProductDto): CatalogProduct? {

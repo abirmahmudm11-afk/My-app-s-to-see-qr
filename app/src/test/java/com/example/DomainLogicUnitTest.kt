@@ -23,6 +23,7 @@ import com.example.domain.WithdrawalValidationResult
 import com.google.firebase.Timestamp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -180,12 +181,14 @@ class DomainLogicUnitTest {
       id = "req_1",
       userId = "u_1",
       pointsAmount = 250L,
-      payoutMethod = PayoutMethod.PAYPAL_SANDBOX.name,
+      payoutMethod = PayoutMethod.PAYPAL.name,
       destinationHandle = "user@example.com",
     )
     assertEquals(PayoutStatus.PENDING.name, req.status)
     assertEquals(250L, req.pointsAmount)
     assertEquals("PayPal", PayoutMethod.fromString(req.payoutMethod).label)
+    assertEquals(PayoutMethod.PAYPAL, PayoutMethod.fromString("PAYPAL_SANDBOX"))
+    assertEquals(PayoutMethod.BANK_TRANSFER, PayoutMethod.fromString("BANK_SANDBOX"))
   }
 
   @Test
@@ -261,7 +264,7 @@ class DomainLogicUnitTest {
       price = 5.49,
       currencyCode = "USD",
       countryCode = "US",
-      sourceProvider = "Simulated Market",
+      sourceProvider = "Open Prices",
       verified = false,
       recordedAt = Timestamp(1_700_000_000L, 0),
     )
@@ -395,5 +398,23 @@ class DomainLogicUnitTest {
     )
     assertFalse(cleanedOffline.contains("{"))
     assertTrue(cleanedOffline.contains("connection", ignoreCase = true))
+  }
+
+  @Test
+  fun referralCodeGenerationAndValidationIsDeterministic() {
+    val uid = "user_uid_123456"
+    val code1 = com.example.domain.ReferralEngine.generateReferralCode(uid)
+    val code2 = com.example.domain.ReferralEngine.generateReferralCode(uid)
+    val otherCode = com.example.domain.ReferralEngine.generateReferralCode("different_uid_999")
+
+    assertEquals(code1, code2)
+    assertNotEquals(code1, otherCode)
+    assertTrue(code1.startsWith("S2M-"))
+    assertTrue(com.example.domain.ReferralEngine.isValidCodeFormat(code1))
+    assertTrue(com.example.domain.ReferralEngine.isValidCodeFormat("  ${code1.lowercase()} "))
+    assertFalse(com.example.domain.ReferralEngine.isValidCodeFormat("INVALID"))
+    assertTrue(
+      com.example.domain.ReferralEngine.buildShareMessage(code1, "Abir").contains(code1),
+    )
   }
 }

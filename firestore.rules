@@ -84,6 +84,7 @@ service cloud.firestore {
              data.pendingPoints is int && data.pendingPoints >= 0 &&
              data.redeemedPoints is int && data.redeemedPoints >= 0 &&
              data.reversedPoints is int && data.reversedPoints >= 0 &&
+             (!('lastReferralClaimId' in data) || (data.lastReferralClaimId is string && data.lastReferralClaimId.size() >= 1 && data.lastReferralClaimId.size() <= 128)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -133,7 +134,7 @@ service cloud.firestore {
              data.partnerName is string && data.partnerName.size() >= 1 && data.partnerName.size() <= 100 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
              data.terms is string && data.terms.size() >= 1 && data.terms.size() <= 1000 &&
-             data.rewardType == 'SANDBOX_POINTS' &&
+             data.rewardType in ['REWARD_POINTS', 'VERIFIED_POINTS', 'SANDBOX_POINTS'] &&
              data.rewardPoints is int && data.rewardPoints > 0 && data.rewardPoints <= 10000 &&
              data.maxPerUser is int && data.maxPerUser >= 1 && data.maxPerUser <= 50 &&
              data.budgetLimitPoints is int && data.budgetLimitPoints > 0 && data.budgetLimitPoints <= 10000000 &&
@@ -221,7 +222,7 @@ service cloud.firestore {
              data.userDisplayName is string && data.userDisplayName.size() >= 1 && data.userDisplayName.size() <= 80 &&
              data.rewardTitle is string && data.rewardTitle.size() >= 1 && data.rewardTitle.size() <= 120 &&
              data.pointsAmount is int && data.pointsAmount >= 100 && data.pointsAmount <= 1000000 &&
-             data.payoutMethod in ['GIFT_VOUCHER', 'PAYPAL_SANDBOX', 'BANK_SANDBOX'] &&
+             data.payoutMethod in ['GIFT_VOUCHER', 'PAYPAL', 'BANK_TRANSFER', 'PAYPAL_SANDBOX', 'BANK_SANDBOX'] &&
              data.destinationHandle is string && data.destinationHandle.size() >= 2 && data.destinationHandle.size() <= 140 &&
              data.status in ['PENDING', 'APPROVED', 'PAID', 'REJECTED'] &&
              (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 300)) &&
@@ -270,6 +271,27 @@ service cloud.firestore {
              (!('txHash' in data) || (data.txHash is string && data.txHash.size() <= 128)) &&
              data.requestedAt is timestamp && data.requestedAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReferralCode(data) {
+      return data.code is string && data.code.matches('^S2M-[A-Z0-9]{4,12}$') &&
+             data.ownerUserId is string && data.ownerUserId.size() >= 1 && data.ownerUserId.size() <= 128 &&
+             data.ownerDisplayName is string && data.ownerDisplayName.size() >= 1 && data.ownerDisplayName.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidReferral(data) {
+      return data.referredUserId is string && data.referredUserId.size() >= 1 && data.referredUserId.size() <= 128 &&
+             data.referredDisplayName is string && data.referredDisplayName.size() >= 1 && data.referredDisplayName.size() <= 80 &&
+             data.referrerUserId is string && data.referrerUserId.size() >= 1 && data.referrerUserId.size() <= 128 &&
+             data.referrerUserId != data.referredUserId &&
+             data.referrerDisplayName is string && data.referrerDisplayName.size() >= 1 && data.referrerDisplayName.size() <= 80 &&
+             data.referrerCode is string && data.referrerCode.matches('^S2M-[A-Z0-9]{4,12}$') &&
+             data.referrerBonusPoints == 50 &&
+             data.referredBonusPoints == 50 &&
+             data.status in ['PENDING_REFERRER_CLAIM', 'CREDITED'] &&
+             (!('creditedAt' in data) || (data.creditedAt is timestamp && data.creditedAt <= request.time)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
     // --- Collection Rules ---
@@ -351,12 +373,40 @@ service cloud.firestore {
                          incoming().unitCode == existing().unitCode && (
                            isAdmin() ||
                            (
+                             // Action 1: Redemption / payout request deduction
                              isOwner(userId) &&
                              incoming().pendingPoints == existing().pendingPoints &&
                              incoming().reversedPoints == existing().reversedPoints &&
                              incoming().availablePoints < existing().availablePoints &&
                              (existing().availablePoints - incoming().availablePoints) == (incoming().redeemedPoints - existing().redeemedPoints) &&
                              incoming().diff(existing()).affectedKeys().hasOnly(['availablePoints', 'redeemedPoints', 'updatedAt'])
+                           ) ||
+                           (
+                             // Action 2: Invited friend claims referral welcome bonus (+50 PTS) atomically with /referrals/{uid}
+                             isOwner(userId) &&
+                             incoming().pendingPoints == existing().pendingPoints &&
+                             incoming().redeemedPoints == existing().redeemedPoints &&
+                             incoming().reversedPoints == existing().reversedPoints &&
+                             incoming().availablePoints == existing().availablePoints + 50 &&
+                             !exists(/databases/$(database)/documents/referrals/$(userId)) &&
+                             existsAfter(/databases/$(database)/documents/referrals/$(userId)) &&
+                             getAfter(/databases/$(database)/documents/referrals/$(userId)).data.referredUserId == userId &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['availablePoints', 'updatedAt'])
+                           ) ||
+                           (
+                             // Action 3: Referrer claims +50 PTS bonus atomically when transitioning referral to CREDITED
+                             isOwner(userId) &&
+                             incoming().pendingPoints == existing().pendingPoints &&
+                             incoming().redeemedPoints == existing().redeemedPoints &&
+                             incoming().reversedPoints == existing().reversedPoints &&
+                             ('lastReferralClaimId' in incoming()) &&
+                             isValidId(incoming().lastReferralClaimId) &&
+                             exists(/databases/$(database)/documents/referrals/$(incoming().lastReferralClaimId)) &&
+                             get(/databases/$(database)/documents/referrals/$(incoming().lastReferralClaimId)).data.referrerUserId == userId &&
+                             get(/databases/$(database)/documents/referrals/$(incoming().lastReferralClaimId)).data.status == 'PENDING_REFERRER_CLAIM' &&
+                             getAfter(/databases/$(database)/documents/referrals/$(incoming().lastReferralClaimId)).data.status == 'CREDITED' &&
+                             incoming().availablePoints == existing().availablePoints + get(/databases/$(database)/documents/referrals/$(incoming().lastReferralClaimId)).data.referrerBonusPoints &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['availablePoints', 'lastReferralClaimId', 'updatedAt'])
                            )
                          );
 
@@ -384,6 +434,31 @@ service cloud.firestore {
                                get(/databases/$(database)/documents/users/$(userId)/wallet/summary).data.availablePoints - incoming().amount &&
                              getAfter(/databases/$(database)/documents/users/$(userId)/wallet/summary).data.redeemedPoints ==
                                get(/databases/$(database)/documents/users/$(userId)/wallet/summary).data.redeemedPoints + incoming().amount
+                           ) ||
+                           (
+                             isOwner(userId) &&
+                             transactionId == 'ref_welcome_' + userId &&
+                             incoming().transactionType == 'CAMPAIGN_BONUS' &&
+                             incoming().status == 'CREDITED' &&
+                             incoming().amount == 50 &&
+                             !exists(/databases/$(database)/documents/referrals/$(userId)) &&
+                             existsAfter(/databases/$(database)/documents/referrals/$(userId)) &&
+                             getAfter(/databases/$(database)/documents/users/$(userId)/wallet/summary).data.availablePoints ==
+                               get(/databases/$(database)/documents/users/$(userId)/wallet/summary).data.availablePoints + 50
+                           ) ||
+                           (
+                             isOwner(userId) &&
+                             ('relatedTransactionId' in incoming()) &&
+                             isValidId(incoming().relatedTransactionId) &&
+                             transactionId == 'ref_bonus_' + incoming().relatedTransactionId &&
+                             incoming().transactionType == 'CAMPAIGN_BONUS' &&
+                             incoming().status == 'CREDITED' &&
+                             incoming().amount == get(/databases/$(database)/documents/referrals/$(incoming().relatedTransactionId)).data.referrerBonusPoints &&
+                             get(/databases/$(database)/documents/referrals/$(incoming().relatedTransactionId)).data.referrerUserId == userId &&
+                             get(/databases/$(database)/documents/referrals/$(incoming().relatedTransactionId)).data.status == 'PENDING_REFERRER_CLAIM' &&
+                             getAfter(/databases/$(database)/documents/referrals/$(incoming().relatedTransactionId)).data.status == 'CREDITED' &&
+                             getAfter(/databases/$(database)/documents/users/$(userId)/wallet/summary).data.availablePoints ==
+                               get(/databases/$(database)/documents/users/$(userId)/wallet/summary).data.availablePoints + incoming().amount
                            )
                          );
 
@@ -737,6 +812,59 @@ service cloud.firestore {
                        existing().status in ['PENDING', 'APPROVED'] &&
                        incoming().status in ['APPROVED', 'PAID', 'REJECTED'] &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'reviewedBy', 'txHash', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 10. Shareable Referral Codes (direct lookup only for signed-in users; no global list)
+    match /referral_codes/{code} {
+      allow get: if isValidId(code) && isSignedIn();
+      allow list: if isSignedIn() && (existing().ownerUserId == request.auth.uid || isAdmin());
+      allow create: if isValidId(code) &&
+                       isSignedIn() &&
+                       incoming().code == code &&
+                       incoming().ownerUserId == request.auth.uid &&
+                       incoming().keys().hasAll(['code', 'ownerUserId', 'ownerDisplayName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['code', 'ownerUserId', 'ownerDisplayName', 'createdAt']) &&
+                       isValidReferralCode(incoming());
+      allow update, delete: if false;
+    }
+
+    // 11. Zero-Trust Referrals Ledger (docId == invited user's UID; enforces 1 claim per user)
+    match /referrals/{referredUid} {
+      allow get: if isValidId(referredUid) && isSignedIn() &&
+                    (existing().referredUserId == request.auth.uid || existing().referrerUserId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (existing().referredUserId == request.auth.uid || existing().referrerUserId == request.auth.uid || isAdmin());
+      allow create: if isValidId(referredUid) &&
+                       isSignedIn() &&
+                       referredUid == request.auth.uid &&
+                       incoming().referredUserId == request.auth.uid &&
+                       incoming().status == 'PENDING_REFERRER_CLAIM' &&
+                       !('creditedAt' in incoming()) &&
+                       incoming().keys().hasAll(['referredUserId', 'referredDisplayName', 'referrerUserId', 'referrerDisplayName', 'referrerCode', 'referrerBonusPoints', 'referredBonusPoints', 'status', 'createdAt']) &&
+                       incoming().keys().hasOnly(['referredUserId', 'referredDisplayName', 'referrerUserId', 'referrerDisplayName', 'referrerCode', 'referrerBonusPoints', 'referredBonusPoints', 'status', 'createdAt']) &&
+                       isValidReferral(incoming()) &&
+                       exists(/databases/$(database)/documents/referral_codes/$(incoming().referrerCode)) &&
+                       get(/databases/$(database)/documents/referral_codes/$(incoming().referrerCode)).data.ownerUserId == incoming().referrerUserId &&
+                       getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/wallet/summary).data.availablePoints ==
+                         get(/databases/$(database)/documents/users/$(request.auth.uid)/wallet/summary).data.availablePoints + 50;
+      allow update: if isValidId(referredUid) &&
+                       isSignedIn() &&
+                       (existing().referrerUserId == request.auth.uid || isAdmin()) &&
+                       existing().status == 'PENDING_REFERRER_CLAIM' &&
+                       incoming().status == 'CREDITED' &&
+                       incoming().referredUserId == existing().referredUserId &&
+                       incoming().referredDisplayName == existing().referredDisplayName &&
+                       incoming().referrerUserId == existing().referrerUserId &&
+                       incoming().referrerDisplayName == existing().referrerDisplayName &&
+                       incoming().referrerCode == existing().referrerCode &&
+                       incoming().referrerBonusPoints == existing().referrerBonusPoints &&
+                       incoming().referredBonusPoints == existing().referredBonusPoints &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'creditedAt']) &&
+                       isValidReferral(incoming()) &&
+                       getAfter(/databases/$(database)/documents/users/$(existing().referrerUserId)/wallet/summary).data.availablePoints ==
+                         get(/databases/$(database)/documents/users/$(existing().referrerUserId)/wallet/summary).data.availablePoints + existing().referrerBonusPoints;
       allow delete: if false;
     }
   }

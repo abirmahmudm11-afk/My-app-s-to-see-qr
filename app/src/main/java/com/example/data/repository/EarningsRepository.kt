@@ -144,7 +144,10 @@ class EarningsRepository(
       "QR_SCAN"
     }
     val safeCurrency = currencyCode.trim().uppercase().take(6).let { if (it.length < 3) "USD" else it }
-    val safeUnitId = adUnitId.trim().take(128).ifEmpty { "rewarded_default" }
+    val safeUnitId = adUnitId.trim().take(128)
+    if (safeUnitId.length < 5) {
+      return Result.failure(IllegalArgumentException("AdMob rewarded ad unit ID is missing."))
+    }
     val safeScannedCode = scannedCode.trim().take(128)
     val safeRewardType = rewardType.trim().take(64)
     val safeRewardAmount = rewardAmount.coerceIn(0, 100_000)

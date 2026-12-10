@@ -11,6 +11,7 @@ import com.example.data.repository.AdminRepository
 import com.example.data.repository.EarningsRepository
 import com.example.data.repository.ProductRepository
 import com.example.data.repository.ReceiptAndCampaignRepository
+import com.example.data.repository.ReferralRepository
 import com.example.data.repository.ScanHistoryRepository
 import com.example.data.repository.UserWalletRepository
 import com.google.firebase.Firebase
@@ -96,6 +97,10 @@ class AppContainer(context: Context) {
     auth = auth,
   )
   val earningsRepository = EarningsRepository(
+    db = firestore,
+    auth = auth,
+  )
+  val referralRepository = ReferralRepository(
     db = firestore,
     auth = auth,
   )

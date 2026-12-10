@@ -18,6 +18,7 @@ import com.example.data.model.PayoutMethod
 import com.example.data.model.PayoutRequest
 import com.example.data.model.PayoutStatus
 import com.example.data.model.ReceiptSubmission
+import com.example.data.model.ReferralClaim
 import com.example.data.model.RewardTransaction
 import com.example.data.model.RewardWallet
 import com.example.data.model.RewardedAdCompletion
@@ -31,6 +32,7 @@ import com.example.di.AppContainer
 import com.example.domain.EarningsEngine
 import com.example.domain.MarketConfig
 import com.example.domain.QuestMissionEngine
+import com.example.domain.ReferralEngine
 import com.example.domain.ShopperMission
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -92,6 +94,10 @@ data class MainUiState(
   val cloudSyncError: String? = null,
   val activeScanContext: ScanContext? = null,
   val feedbackMessage: String? = null,
+  val myReferralCode: String = "",
+  val sentReferrals: List<ReferralClaim> = emptyList(),
+  val claimedReferral: ReferralClaim? = null,
+  val isClaimingReferral: Boolean = false,
 )
 
 private data class CoreSessionData(
@@ -114,6 +120,8 @@ private data class SecondarySessionData(
   val cachedCatalog: List<CatalogProduct>,
   val adRewards: List<RewardedAdCompletion>,
   val withdrawalRequests: List<WithdrawalRequest>,
+  val sentReferrals: List<ReferralClaim>,
+  val claimedReferral: ReferralClaim?,
 )
 
 private data class AdminSessionData(
@@ -143,6 +151,8 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
   private val cloudSyncErrorFlow = MutableStateFlow<String?>(null)
   private val activeScanContextFlow = MutableStateFlow<ScanContext?>(null)
   private val feedbackMessageFlow = MutableStateFlow<String?>(null)
+  private val myReferralCodeFlow = MutableStateFlow("")
+  private val isClaimingReferralFlow = MutableStateFlow(false)
   private var autoSignInJob: Job? = null
   private var signInJob: Job? = null
   private var syncUserJob: Job? = null
@@ -150,6 +160,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
   private var payoutSubmitJob: Job? = null
   private var withdrawalSubmitJob: Job? = null
   private var deletionSubmitJob: Job? = null
+  private var referralClaimJob: Job? = null
   private var lastSyncedUid: String? = null
   private var hasAttemptedAutoSignIn = false
 
@@ -198,6 +209,16 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
         Log.w("MainAppViewModel", "Admin role resolution failed: ${e.message}", e)
         null
       }
+
+      myReferralCodeFlow.value = ReferralEngine.generateReferralCode(user.uid)
+      runCatching {
+        withTimeoutOrNull(6_000L) {
+          container.referralRepository.ensureMyReferralCode(
+            userId = user.uid,
+            displayName = user.displayName ?: user.email?.substringBefore("@") ?: "Shopper",
+          )
+        }
+      }
     }
   }
 
@@ -205,6 +226,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     val user = firebaseAuth.currentUser
     authUserFlow.value = user
     if (user != null) {
+      myReferralCodeFlow.value = ReferralEngine.generateReferralCode(user.uid)
       scheduleUserSync(user)
     } else {
       syncUserJob?.cancel()
@@ -212,6 +234,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
       lastSyncedUid = null
       adminRoleFlow.value = null
       cloudSyncErrorFlow.value = null
+      myReferralCodeFlow.value = ""
     }
   }
 
@@ -304,6 +327,8 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
           cachedCatalog = catalog,
           adRewards = emptyList(),
           withdrawalRequests = emptyList(),
+          sentReferrals = emptyList(),
+          claimedReferral = null,
         )
       }
     } else {
@@ -325,7 +350,13 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
         ) { cloudScans, localScans, catalog, adRewards, withdrawals ->
           arrayOf(cloudScans, localScans, catalog, adRewards, withdrawals)
         },
-      ) { first, second ->
+        combine(
+          container.referralRepository.observeMySentReferrals(user.uid).safeDefault(emptyList()),
+          container.referralRepository.observeMyClaimedReferral(user.uid).safeDefault(null),
+        ) { sent, claimed ->
+          sent to claimed
+        },
+      ) { first, second, referralsPair ->
         @Suppress("UNCHECKED_CAST")
         SecondarySessionData(
           receipts = first[0] as List<ReceiptSubmission>,
@@ -337,6 +368,8 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
           cachedCatalog = second[2] as List<CatalogProduct>,
           adRewards = second[3] as List<RewardedAdCompletion>,
           withdrawalRequests = second[4] as List<WithdrawalRequest>,
+          sentReferrals = referralsPair.first,
+          claimedReferral = referralsPair.second,
         )
       }
     }
@@ -411,7 +444,13 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     ) { signingIn, scanCtx, feedback, authErr, cloudErr ->
       arrayOf<Any?>(signingIn, scanCtx, feedback, authErr, cloudErr)
     },
-  ) { session, searchUi, statusUi ->
+    combine(
+      myReferralCodeFlow,
+      isClaimingReferralFlow,
+    ) { refCode, claimingRef ->
+      refCode to claimingRef
+    },
+  ) { session, searchUi, statusUi, refUi ->
     val core = session.first
     val sec = session.second
     val admin = session.third
@@ -476,6 +515,12 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
       cloudSyncError = cloudErr,
       activeScanContext = scanContext,
       feedbackMessage = feedback,
+      myReferralCode = refUi.first.ifEmpty {
+        core.user?.uid?.let { ReferralEngine.generateReferralCode(it) }.orEmpty()
+      },
+      sentReferrals = sec.sentReferrals,
+      claimedReferral = sec.claimedReferral,
+      isClaimingReferral = refUi.second,
     )
   }.flowOn(Dispatchers.Default)
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), MainUiState())
@@ -867,11 +912,11 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     }
   }
 
-  fun redeemSandboxVoucher(amountPoints: Long, rewardTitle: String) {
+  fun redeemRewardVoucher(amountPoints: Long, rewardTitle: String) {
     if (payoutSubmitJob?.isActive == true) return
     payoutSubmitJob = viewModelScope.launch {
       runCatching {
-        container.userWalletRepository.redeemSandboxVoucher(
+        container.userWalletRepository.redeemRewardVoucher(
           currentWallet = uiState.value.wallet,
           amountPoints = amountPoints,
           rewardTitle = rewardTitle,
@@ -880,6 +925,44 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
         feedbackMessageFlow.value = "Redeemed $amountPoints PTS for $rewardTitle."
       }.onFailure { err ->
         feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(err, "Redemption failed.")
+      }
+    }
+  }
+
+  fun claimReferralCode(rawCode: String) {
+    if (referralClaimJob?.isActive == true) return
+    referralClaimJob = viewModelScope.launch {
+      isClaimingReferralFlow.value = true
+      try {
+        val result = container.referralRepository.claimReferralCode(rawCode)
+        result.onSuccess { claim ->
+          feedbackMessageFlow.value = "Welcome bonus! +${claim.referredBonusPoints} PTS credited from ${claim.referrerDisplayName}."
+        }.onFailure { err ->
+          feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(err, "Could not claim referral code.")
+        }
+      } finally {
+        isClaimingReferralFlow.value = false
+      }
+    }
+  }
+
+  fun claimPendingReferrerBonuses() {
+    if (referralClaimJob?.isActive == true) return
+    val pending = uiState.value.sentReferrals
+    if (pending.isEmpty()) return
+    referralClaimJob = viewModelScope.launch {
+      isClaimingReferralFlow.value = true
+      try {
+        val result = container.referralRepository.claimAllPendingReferrerBonuses(pending)
+        result.onSuccess { count ->
+          if (count > 0) {
+            feedbackMessageFlow.value = "Credited +${count * ReferralEngine.REFERRER_BONUS_POINTS} PTS from friend invite(s)!"
+          }
+        }.onFailure { err ->
+          feedbackMessageFlow.value = FirestoreErrorHandler.userFacingMessage(err, "Could not claim referral bonus.")
+        }
+      } finally {
+        isClaimingReferralFlow.value = false
       }
     }
   }

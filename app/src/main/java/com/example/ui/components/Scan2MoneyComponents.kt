@@ -669,7 +669,7 @@ fun ReceiptStatusBadge(
 }
 
 @Composable
-fun SandboxCashbackBanner(modifier: Modifier = Modifier) {
+fun VerifiedRewardsBanner(modifier: Modifier = Modifier) {
   Surface(
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(18.dp),
@@ -761,7 +761,12 @@ fun GuestModeBanner(
         ),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
       ) {
-        Text("Sign In", style = MaterialTheme.typography.labelLarge)
+        Text(
+          text = "Sign In",
+          style = MaterialTheme.typography.labelLarge,
+          maxLines = 1,
+          softWrap = false,
+        )
       }
     }
   }

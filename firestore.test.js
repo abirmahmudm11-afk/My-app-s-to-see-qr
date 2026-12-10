@@ -120,7 +120,7 @@ test("Email spoofing test: unverified admin email cannot access admin actions", 
       partnerName: "Partner",
       title: "Fake Camp",
       terms: "Terms",
-      rewardType: "SANDBOX_POINTS",
+      rewardType: "REWARD_POINTS",
       rewardPoints: 100,
       maxPerUser: 1,
       budgetLimitPoints: 1000,
@@ -274,7 +274,7 @@ test("Campaigns & Product Catalog query alignment and user-submitted restriction
       partnerName: "GreenGrocer",
       title: "Organic Oat Bonus",
       terms: "Scan eligible products.",
-      rewardType: "SANDBOX_POINTS",
+      rewardType: "REWARD_POINTS",
       rewardPoints: 50,
       maxPerUser: 3,
       budgetLimitPoints: 5000,
@@ -364,11 +364,11 @@ test("User REDEMPTION WriteBatch validates getAfter wallet balance decrement and
     transactionType: "REDEMPTION",
     amount: 100,
     unitCode: "PTS",
-    sourceActivity: "Sandbox Voucher: Transit Pass",
+    sourceActivity: "Reward Voucher: Transit Pass",
     status: "REDEEMED",
     idempotencyKey: "redeem_alice_1",
-    auditReference: "SANDBOX-VOUCHER-001",
-    notes: "Non-cash sandbox catalog reward redemption",
+    auditReference: "PAY-VOUCHER-001",
+    notes: "Verified catalog voucher reward redemption",
     createdAt: now,
   });
   await assertSucceeds(validBatch.commit());
@@ -380,10 +380,10 @@ test("User REDEMPTION WriteBatch validates getAfter wallet balance decrement and
       transactionType: "REDEMPTION",
       amount: 50,
       unitCode: "PTS",
-      sourceActivity: "Sandbox Voucher: Fake",
+      sourceActivity: "Reward Voucher: Fake",
       status: "REDEEMED",
       idempotencyKey: "redeem_alice_bad",
-      auditReference: "SANDBOX-VOUCHER-BAD",
+      auditReference: "PAY-VOUCHER-BAD",
       createdAt: now,
     })
   );
@@ -403,7 +403,7 @@ test("User REDEMPTION WriteBatch validates getAfter wallet balance decrement and
     sourceActivity: "Overdraw",
     status: "REDEEMED",
     idempotencyKey: "redeem_alice_over",
-    auditReference: "SANDBOX-VOUCHER-OVER",
+    auditReference: "PAY-VOUCHER-OVER",
     createdAt: now,
   });
   await assertFails(overdrawBatch.commit());
@@ -518,6 +518,61 @@ test("abirmahmudm11@gmail.com has verified SUPER_ADMIN access and unverified spo
       updatedAt: now,
     })
   );
+
+  // User can create PENDING PAYPAL and BANK_TRANSFER payout requests via atomic wallet batch
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).collection("wallet").doc("summary").set({
+      userId: ALICE_UID,
+      unitCode: "PTS",
+      availablePoints: 500,
+      pendingPoints: 0,
+      redeemedPoints: 0,
+      reversedPoints: 0,
+      updatedAt: now,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const aliceWalletRef = aliceDb.collection("users").doc(ALICE_UID).collection("wallet").doc("summary");
+
+  const paypalBatch = aliceDb.batch();
+  paypalBatch.update(aliceWalletRef, {
+    availablePoints: 350,
+    redeemedPoints: 150,
+    updatedAt: now,
+  });
+  paypalBatch.set(aliceDb.collection("payout_requests").doc("pay_paypal_1"), {
+    userId: ALICE_UID,
+    userDisplayName: "Alice",
+    rewardTitle: "Cashout Payout",
+    pointsAmount: 150,
+    payoutMethod: "PAYPAL",
+    destinationHandle: "alice@paypal.me",
+    status: "PENDING",
+    requestedAt: now,
+    updatedAt: now,
+  });
+  await assertSucceeds(paypalBatch.commit());
+
+  const bankBatch = aliceDb.batch();
+  bankBatch.update(aliceWalletRef, {
+    availablePoints: 150,
+    redeemedPoints: 350,
+    updatedAt: now,
+  });
+  bankBatch.set(aliceDb.collection("payout_requests").doc("pay_bank_1"), {
+    userId: ALICE_UID,
+    userDisplayName: "Alice",
+    rewardTitle: "Bank Transfer",
+    pointsAmount: 200,
+    payoutMethod: "BANK_TRANSFER",
+    destinationHandle: "IBAN-DE89370400440532013000",
+    status: "PENDING",
+    requestedAt: now,
+    updatedAt: now,
+  });
+  await assertSucceeds(bankBatch.commit());
 });
 
 test("Scanned product details, ScanRecord description/category, and price_history rules", async () => {
@@ -854,6 +909,150 @@ test("Catalog preloadLiveCatalog filter & international product offers query ali
     aliceDb.collection("products_catalog").doc("3017620422003").collection("offers").where("countryCode", "==", "GLOBAL").get()
   );
 });
+
+test("Referral system enforces code ownership, 1-per-user claim, self-referral block, and referrer settlement", async () => {
+  const now = new Date(Date.now() - 1000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    for (const uid of [ALICE_UID, BOB_UID]) {
+      await db.collection("users").doc(uid).collection("wallet").doc("summary").set({
+        userId: uid,
+        unitCode: "PTS",
+        availablePoints: 0,
+        pendingPoints: 0,
+        redeemedPoints: 0,
+        reversedPoints: 0,
+        updatedAt: now,
+      });
+    }
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const aliceCode = "S2M-A1B2C3";
+
+  // 1. Unauthenticated or spoofed referral code owner fails
+  await assertFails(
+    bobDb.collection("referral_codes").doc(aliceCode).set({
+      code: aliceCode,
+      ownerUserId: ALICE_UID,
+      ownerDisplayName: "Alice",
+      createdAt: now,
+    })
+  );
+
+  // 2. Alice registers her own code; global list fails while direct get succeeds
+  await assertSucceeds(
+    aliceDb.collection("referral_codes").doc(aliceCode).set({
+      code: aliceCode,
+      ownerUserId: ALICE_UID,
+      ownerDisplayName: "Alice",
+      createdAt: now,
+    })
+  );
+  await assertFails(bobDb.collection("referral_codes").get());
+  await assertSucceeds(bobDb.collection("referral_codes").doc(aliceCode).get());
+
+  // 3. Self-referral by Alice is denied
+  const selfBatch = aliceDb.batch();
+  selfBatch.set(aliceDb.collection("referrals").doc(ALICE_UID), {
+    referredUserId: ALICE_UID,
+    referredDisplayName: "Alice",
+    referrerUserId: ALICE_UID,
+    referrerDisplayName: "Alice",
+    referrerCode: aliceCode,
+    referrerBonusPoints: 50,
+    referredBonusPoints: 50,
+    status: "PENDING_REFERRER_CLAIM",
+    createdAt: now,
+  });
+  selfBatch.update(aliceDb.collection("users").doc(ALICE_UID).collection("wallet").doc("summary"), {
+    availablePoints: 50,
+    updatedAt: now,
+  });
+  await assertFails(selfBatch.commit());
+
+  // 4. Bob atomically claims Alice's code and receives +50 PTS welcome bonus
+  const bobWalletRef = bobDb.collection("users").doc(BOB_UID).collection("wallet").doc("summary");
+  const bobBatch = bobDb.batch();
+  bobBatch.set(bobDb.collection("referrals").doc(BOB_UID), {
+    referredUserId: BOB_UID,
+    referredDisplayName: "Bob",
+    referrerUserId: ALICE_UID,
+    referrerDisplayName: "Alice",
+    referrerCode: aliceCode,
+    referrerBonusPoints: 50,
+    referredBonusPoints: 50,
+    status: "PENDING_REFERRER_CLAIM",
+    createdAt: now,
+  });
+  bobBatch.update(bobWalletRef, {
+    availablePoints: 50,
+    updatedAt: now,
+  });
+  bobBatch.set(bobDb.collection("users").doc(BOB_UID).collection("transactions").doc(`ref_welcome_${BOB_UID}`), {
+    userId: BOB_UID,
+    transactionType: "CAMPAIGN_BONUS",
+    amount: 50,
+    unitCode: "PTS",
+    sourceActivity: `Referral Welcome Bonus (${aliceCode})`,
+    status: "CREDITED",
+    idempotencyKey: `ref_welcome_${BOB_UID}`,
+    auditReference: "REF-WELCOME-BOB",
+    relatedTransactionId: BOB_UID,
+    createdAt: now,
+  });
+  await assertSucceeds(bobBatch.commit());
+
+  // 5. Bob cannot forge a second welcome claim or inflate bonus
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).collection("wallet").doc("summary").update({
+      availablePoints: 100,
+      updatedAt: now,
+    })
+  );
+
+  // 6. Alice reads her sent referral and settles +50 PTS referrer bonus atomically
+  await assertSucceeds(aliceDb.collection("referrals").where("referrerUserId", "==", ALICE_UID).get());
+  const aliceWalletRef = aliceDb.collection("users").doc(ALICE_UID).collection("wallet").doc("summary");
+  const settleBatch = aliceDb.batch();
+  settleBatch.update(aliceDb.collection("referrals").doc(BOB_UID), {
+    status: "CREDITED",
+    creditedAt: now,
+  });
+  settleBatch.update(aliceWalletRef, {
+    availablePoints: 50,
+    lastReferralClaimId: BOB_UID,
+    updatedAt: now,
+  });
+  settleBatch.set(aliceDb.collection("users").doc(ALICE_UID).collection("transactions").doc(`ref_bonus_${BOB_UID}`), {
+    userId: ALICE_UID,
+    transactionType: "CAMPAIGN_BONUS",
+    amount: 50,
+    unitCode: "PTS",
+    sourceActivity: "Referral Invite Bonus (Bob)",
+    status: "CREDITED",
+    idempotencyKey: `ref_bonus_${BOB_UID}`,
+    auditReference: "REF-BONUS-BOB",
+    relatedTransactionId: BOB_UID,
+    createdAt: now,
+  });
+  await assertSucceeds(settleBatch.commit());
+
+  // 7. Double-settlement by Alice is denied
+  const doubleSettle = aliceDb.batch();
+  doubleSettle.update(aliceDb.collection("referrals").doc(BOB_UID), {
+    status: "CREDITED",
+    creditedAt: now,
+  });
+  doubleSettle.update(aliceWalletRef, {
+    availablePoints: 100,
+    lastReferralClaimId: BOB_UID,
+    updatedAt: now,
+  });
+  await assertFails(doubleSettle.commit());
+});
+
 
 
 

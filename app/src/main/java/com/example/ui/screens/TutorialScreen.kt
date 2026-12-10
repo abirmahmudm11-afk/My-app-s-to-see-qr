@@ -372,7 +372,7 @@ fun TutorialScreen(
               .testTag("tutorial_step_card"),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
           ) {
             Column(
               modifier = Modifier

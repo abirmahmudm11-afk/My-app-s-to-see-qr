@@ -377,18 +377,21 @@ class UserWalletRepository(
     }
   }
 
-  suspend fun redeemSandboxVoucher(
+  suspend fun redeemRewardVoucher(
     currentWallet: RewardWallet,
     amountPoints: Long,
     rewardTitle: String,
   ) {
+    val currentUser = auth.currentUser ?: throw IllegalStateException("Sign in with Google first.")
+    val handle = currentUser.email?.trim()?.takeIf { it.isNotBlank() } ?: currentUser.uid
+    val name = currentUser.displayName?.trim()?.takeIf { it.isNotBlank() } ?: handle
     submitPayoutRequest(
       currentWallet = currentWallet,
       amountPoints = amountPoints,
       rewardTitle = rewardTitle,
       payoutMethod = PayoutMethod.GIFT_VOUCHER,
-      destinationHandle = auth.currentUser?.email ?: "Verified Account Voucher",
-      userDisplayName = auth.currentUser?.displayName ?: "Shopper",
+      destinationHandle = handle,
+      userDisplayName = name,
     )
   }
 

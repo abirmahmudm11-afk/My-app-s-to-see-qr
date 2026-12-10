@@ -1433,7 +1433,7 @@ class AppUiRobolectricTest {
           onToggleScanBeep = { beepSet = it },
           onToggleAutoOpenQrUrls = { autoOpenSet = it },
           onToggleDailyReminder = { en, h, m -> reminderConfig = Triple(en, h, m) },
-          onSendTestReminder = { testReminderTriggered = true },
+          onSendReminderNow = { testReminderTriggered = true },
           onSignIn = {},
           onSignOut = {},
         )
@@ -1467,7 +1467,7 @@ class AppUiRobolectricTest {
     val now = 1_700_000_000_000L
     val nextTrigger = com.example.notifications.DailyReminderScheduler.computeNextTriggerMillis(19, 0, now)
     assertTrue(nextTrigger > now)
-    assertTrue(com.example.notifications.DailyReminderScheduler.sendTestReminderNotification(app))
+    assertTrue(com.example.notifications.DailyReminderScheduler.sendReminderNotificationNow(app))
   }
 
   @Test
@@ -1855,5 +1855,124 @@ class AppUiRobolectricTest {
     val hydrated = com.example.workers.BackgroundSyncStatusStore.snapshotFlow.value
     assertEquals(24, hydrated.cachedProductCount)
     assertTrue(hydrated.formattedSummary().contains("24 catalog items"))
+  }
+
+  @Test
+  @Config(sdk = [35], qualifiers = "w360dp-h740dp-xxhdpi")
+  fun qualityAuditNarrowPhoneScreensAndNutriGradeSanitizationWorkCleanly() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val productRepo = container.productRepository
+    assertEquals("B", productRepo.sanitizeScoreGrade(" b "))
+    assertEquals("", productRepo.sanitizeScoreGrade("unknown"))
+    assertEquals("", productRepo.sanitizeScoreGrade("not-applicable"))
+    assertEquals("", productRepo.sanitizeScoreGrade(null))
+
+    val state = MainUiState(
+      earningsWallet = EarningsWallet(availableMicros = 2_400_000L, lifetimeEarnedMicros = 3_100_000L, adCompletionCount = 8L),
+      wallet = RewardWallet(availablePoints = 500L),
+    )
+    val screenState = androidx.compose.runtime.mutableIntStateOf(0)
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = true, reducedMotion = true) {
+        when (screenState.intValue) {
+          0 -> EarningsScreen(
+            uiState = state,
+            adLoadState = RewardedAdLoadState.Ready,
+            onWatchRewardedAd = {},
+            onOpenScan = {},
+            onOpenRewards = {},
+            onRequestWithdrawal = { _, _ -> },
+            onSignInRequested = {},
+          )
+          1 -> com.example.ui.screens.QrGeneratorScreen(
+            onBack = {},
+            onShowMessage = {},
+          )
+          else -> com.example.ui.screens.PrivacySettingsScreen(
+            uiState = state,
+            onBack = {},
+            onToggleMarketing = {},
+            onRequestDeletion = {},
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("withdrawal_max_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNode(hasScrollToNodeAction())
+      .performScrollToNode(hasTestTag("withdrawal_submit_button"))
+    composeTestRule.onNodeWithText("Sign in to Withdraw USDT").assertIsDisplayed()
+
+    composeTestRule.runOnUiThread { screenState.intValue = 1 }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("qr_generator_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("qr_template_url").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Copy Text").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Save Image").performScrollTo().assertIsDisplayed()
+
+    composeTestRule.runOnUiThread { screenState.intValue = 2 }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Privacy & Data Safety").assertIsDisplayed()
+    composeTestRule.onNode(hasScrollToNodeAction())
+      .performScrollToNode(hasText("Request Account Deletion"))
+    composeTestRule.onNodeWithText("Request Account Deletion").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Sign In Required").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun referralHubCardSupportsShareCopyAndClaimingInviteCodes() {
+    var claimedCode: String? = null
+    var pendingClaimed = false
+    var feedback: String? = null
+    val sent = listOf(
+      com.example.data.model.ReferralClaim(
+        id = "friend_1",
+        referredUserId = "friend_1",
+        referredDisplayName = "Rafi",
+        referrerUserId = "uid_me",
+        referrerDisplayName = "Abir",
+        referrerCode = "S2M-ABC123",
+        referrerBonusPoints = 50L,
+        referredBonusPoints = 50L,
+        status = com.example.data.model.ReferralStatus.PENDING_REFERRER_CLAIM.name,
+      ),
+    )
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = true, reducedMotion = true) {
+        com.example.ui.components.ReferralHubCard(
+          myReferralCode = "S2M-ABC123",
+          userDisplayName = "Abir",
+          isSignedIn = true,
+          sentReferrals = sent,
+          claimedReferral = null,
+          isClaimingReferral = false,
+          onClaimCode = { claimedCode = it },
+          onClaimPendingBonuses = { pendingClaimed = true },
+          onSignInRequested = {},
+          onShowMessage = { feedback = it },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("referral_my_code_text").assertTextContains("S2M-ABC123")
+    composeTestRule.onNodeWithTag("referral_copy_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("Referral code S2M-ABC123 copied.", feedback)
+
+    composeTestRule.onNodeWithTag("referral_claim_pending_button").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(pendingClaimed)
+
+    composeTestRule.onNodeWithTag("referral_code_input").performTextInput("S2M-FF9911")
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("referral_claim_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("S2M-FF9911", claimedCode)
   }
 }

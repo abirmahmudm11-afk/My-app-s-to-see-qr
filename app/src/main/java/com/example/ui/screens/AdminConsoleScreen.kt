@@ -301,7 +301,20 @@ fun AdminConsoleScreen(
                       color = MaterialTheme.colorScheme.secondary,
                     )
                     Text("AdMob App ID: $admobAppId", style = TabularDataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("AdMob Banner Unit: $admobBannerId", style = TabularDataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val bannerUnitLabel = if (admobBannerId == admobRewardedId) {
+                      "AdMob Banner Unit: Disabled (shares Rewarded ID — set a separate Banner Unit ID in AdMob Console & strings.xml)"
+                    } else {
+                      "AdMob Banner Unit: $admobBannerId"
+                    }
+                    Text(
+                      text = bannerUnitLabel,
+                      style = TabularDataStyle,
+                      color = if (admobBannerId == admobRewardedId) {
+                        MaterialTheme.colorScheme.tertiary
+                      } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                      },
+                    )
                     Text("AdMob Rewarded Unit: $admobRewardedId", style = TabularDataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                   }
                 }

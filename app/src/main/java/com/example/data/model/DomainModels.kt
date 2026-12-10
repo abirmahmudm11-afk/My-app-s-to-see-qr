@@ -149,6 +149,7 @@ data class RewardWallet(
   val pendingPoints: Long = 0L,
   val redeemedPoints: Long = 0L,
   val reversedPoints: Long = 0L,
+  val lastReferralClaimId: String? = null,
   val updatedAt: Timestamp? = null,
 )
 
@@ -210,7 +211,7 @@ data class Campaign(
   val partnerName: String = "",
   val title: String = "",
   val terms: String = "",
-  val rewardType: String = "SANDBOX_POINTS",
+  val rewardType: String = "REWARD_POINTS",
   val rewardPoints: Long = 0L,
   val maxPerUser: Int = 1,
   val budgetLimitPoints: Long = 1000L,
@@ -299,12 +300,15 @@ data class AuditLog(
 
 enum class PayoutMethod(val label: String) {
   GIFT_VOUCHER("Gift Voucher"),
-  PAYPAL_SANDBOX("PayPal"),
-  BANK_SANDBOX("Bank Transfer");
+  PAYPAL("PayPal"),
+  BANK_TRANSFER("Bank Transfer");
 
   companion object {
-    fun fromString(raw: String?): PayoutMethod =
-      entries.firstOrNull { it.name == raw } ?: GIFT_VOUCHER
+    fun fromString(raw: String?): PayoutMethod = when (raw) {
+      "PAYPAL", "PAYPAL_SANDBOX" -> PAYPAL
+      "BANK_TRANSFER", "BANK_SANDBOX" -> BANK_TRANSFER
+      else -> entries.firstOrNull { it.name == raw } ?: GIFT_VOUCHER
+    }
   }
 }
 
@@ -406,6 +410,42 @@ data class DeletionRequest(
   val reason: String = "",
   val status: String = "REQUESTED",
   val requestedAt: Timestamp? = null,
+)
+
+enum class ReferralStatus {
+  PENDING_REFERRER_CLAIM,
+  CREDITED;
+
+  companion object {
+    fun fromString(raw: String?): ReferralStatus =
+      entries.firstOrNull { it.name == raw } ?: PENDING_REFERRER_CLAIM
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ReferralCodeRecord(
+  @DocumentId val id: String = "",
+  val code: String = "",
+  val ownerUserId: String = "",
+  val ownerDisplayName: String = "",
+  val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ReferralClaim(
+  @DocumentId val id: String = "",
+  val referredUserId: String = "",
+  val referredDisplayName: String = "",
+  val referrerUserId: String = "",
+  val referrerDisplayName: String = "",
+  val referrerCode: String = "",
+  val referrerBonusPoints: Long = 50L,
+  val referredBonusPoints: Long = 50L,
+  val status: String = ReferralStatus.PENDING_REFERRER_CLAIM.name,
+  val createdAt: Timestamp? = null,
+  val creditedAt: Timestamp? = null,
 )
 
 data class AppPreferences(

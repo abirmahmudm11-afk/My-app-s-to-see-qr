@@ -603,15 +603,23 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                         }
 
                         composable(Routes.REWARDS) {
+                          LaunchedEffect(uiState.firebaseUser?.uid, uiState.sentReferrals) {
+                            if (uiState.firebaseUser != null && uiState.sentReferrals.any { it.status == "PENDING_REFERRER_CLAIM" }) {
+                              mainViewModel.claimPendingReferrerBonuses()
+                            }
+                          }
                           RewardsScreen(
                             uiState = uiState,
                             onSubmitReceipt = { campId -> navController.navigate(Routes.receiptSubmit(campId)) },
-                            onRedeemVoucher = { cost, title -> mainViewModel.redeemSandboxVoucher(cost, title) },
+                            onRedeemVoucher = { cost, title -> mainViewModel.redeemRewardVoucher(cost, title) },
                             onRequestPayout = { pts, title, method, handle ->
                               mainViewModel.submitPayoutRequest(pts, title, method, handle)
                             },
                             onOpenTransaction = { txId -> navController.navigate(Routes.transactionDetail(txId)) },
                             onSignInRequested = { forceAuthModal = true },
+                            onClaimReferralCode = { code -> mainViewModel.claimReferralCode(code) },
+                            onClaimPendingReferrals = { mainViewModel.claimPendingReferrerBonuses() },
+                            onShowMessage = { msg -> mainViewModel.showFeedback(msg) },
                           )
                         }
 
@@ -620,6 +628,7 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                             uiState = uiState,
                             onOpenScanHistory = { navigateTopLevel(Routes.SCAN_HISTORY) },
                             onOpenQrGenerator = { navController.navigate(Routes.QR_GENERATOR) },
+                            onOpenReferrals = { navigateTopLevel(Routes.REWARDS) },
                             onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                             onOpenCountryLanguage = { navController.navigate(Routes.COUNTRY_LANGUAGE) },
                             onOpenPrivacy = { navController.navigate(Routes.PRIVACY_SETTINGS) },
@@ -635,13 +644,13 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                             onToggleDailyReminder = { enabled, hour, minute ->
                               mainViewModel.setDailyReminder(activityContext, enabled, hour, minute)
                             },
-                            onSendTestReminder = {
-                              val posted = DailyReminderScheduler.sendTestReminderNotification(activityContext)
+                            onSendReminderNow = {
+                              val posted = DailyReminderScheduler.sendReminderNotificationNow(activityContext)
                               mainViewModel.showFeedback(
                                 if (posted) {
-                                  "Test reminder notification sent."
+                                  "Reminder notification sent."
                                 } else {
-                                  "Enable notification permission to preview alerts."
+                                  "Enable notification permission to receive reminder alerts."
                                 },
                               )
                             },
