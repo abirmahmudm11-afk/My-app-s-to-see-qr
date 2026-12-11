@@ -584,6 +584,9 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                             onWatchRewardedAdForScan = { triggerSource, scannedCode ->
                               launchRewardedAd(triggerSource, scannedCode)
                             },
+                            onRetryRewardedAd = {
+                              rewardedAdController.preload(forceRetry = true, waitForSdkInit = false)
+                            },
                             onShowMessage = { msg -> mainViewModel.showFeedback(msg) },
                           )
                         }

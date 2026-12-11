@@ -11,10 +11,12 @@ import com.example.di.AppContainer
 import com.example.domain.BarcodeValidationResult
 import com.example.domain.BarcodeValidator
 import com.example.domain.SupportedBarcodeFormat
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface ScannerUiState {
   data object Idle : ScannerUiState
@@ -73,6 +75,9 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
 
   private var lastProcessedBarcode: String? = null
   private var lastProcessedAtMs: Long = 0L
+  private var lastResetAtMs: Long = 0L
+  private var activeLookupJob: Job? = null
+  private var lookupSeq: Long = 0L
 
   fun processScannedBarcode(
     rawValue: String,
@@ -81,8 +86,12 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
   ) {
     val clean = rawValue.trim()
     val now = System.currentTimeMillis()
-    if (fromCamera && clean == lastProcessedBarcode && (now - lastProcessedAtMs) < 3_000L) {
-      return
+    if (fromCamera) {
+      if (_uiState.value !is ScannerUiState.Idle) return
+      if ((now - lastResetAtMs) < 550L) return
+      if (clean == lastProcessedBarcode && (now - lastProcessedAtMs) < 3_000L) {
+        return
+      }
     }
     if (_uiState.value is ScannerUiState.LookingUp) return
 
@@ -101,23 +110,29 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
         )
         viewModelScope.launch {
           runCatching {
-            container.userWalletRepository.recordScan(
-              barcodeValue = clean.take(128),
-              barcodeFormat = format.label,
-              productName = "QR Product Link",
-              brand = "",
-              category = "QR Web Link",
-              description = qrResolution.url,
-              imageUrl = "",
-              sourceProvider = "QR URL",
-              verificationStatus = VerificationStatus.UNKNOWN.name,
-              scanResult = "MATCHED",
-            )
+            withTimeoutOrNull(4_000L) {
+              container.userWalletRepository.recordScan(
+                barcodeValue = clean.take(128),
+                barcodeFormat = format.label,
+                productName = "QR Product Link",
+                brand = "",
+                category = "QR Web Link",
+                description = qrResolution.url,
+                imageUrl = "",
+                sourceProvider = "QR URL",
+                verificationStatus = VerificationStatus.UNKNOWN.name,
+                scanResult = "MATCHED",
+              )
+            }
           }
         }
         if (!embedded.isNullOrBlank()) {
           viewModelScope.launch {
-            val outcome = runCatching { container.productRepository.lookupByBarcode(embedded) }.getOrNull()
+            val outcome = runCatching {
+              withTimeoutOrNull(10_000L) {
+                container.productRepository.lookupByBarcode(embedded)
+              }
+            }.getOrNull()
             val current = _uiState.value
             if (current is ScannerUiState.QrUrlDetected && current.rawValue == clean) {
               when (outcome) {
@@ -143,18 +158,20 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
         _detectionPulseSeq.value = _detectionPulseSeq.value + 1L
         viewModelScope.launch {
           runCatching {
-            container.userWalletRepository.recordScan(
-              barcodeValue = clean.take(128),
-              barcodeFormat = format.label,
-              productName = "Wi-Fi: ${qrResolution.ssid}",
-              brand = qrResolution.security,
-              category = "Wi-Fi QR",
-              description = "Network ${qrResolution.ssid} (${qrResolution.security})",
-              imageUrl = "",
-              sourceProvider = "QR Wi-Fi",
-              verificationStatus = VerificationStatus.UNKNOWN.name,
-              scanResult = "MATCHED",
-            )
+            withTimeoutOrNull(4_000L) {
+              container.userWalletRepository.recordScan(
+                barcodeValue = clean.take(128),
+                barcodeFormat = format.label,
+                productName = "Wi-Fi: ${qrResolution.ssid}",
+                brand = qrResolution.security,
+                category = "Wi-Fi QR",
+                description = "Network ${qrResolution.ssid} (${qrResolution.security})",
+                imageUrl = "",
+                sourceProvider = "QR Wi-Fi",
+                verificationStatus = VerificationStatus.UNKNOWN.name,
+                scanResult = "MATCHED",
+              )
+            }
           }
         }
         _uiState.value = ScannerUiState.QrWifiDetected(
@@ -173,18 +190,20 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
         _detectionPulseSeq.value = _detectionPulseSeq.value + 1L
         viewModelScope.launch {
           runCatching {
-            container.userWalletRepository.recordScan(
-              barcodeValue = qrResolution.address,
-              barcodeFormat = format.label,
-              productName = "BEP-20 Wallet Address",
-              brand = qrResolution.network,
-              category = "Crypto QR",
-              description = qrResolution.address,
-              imageUrl = "",
-              sourceProvider = "QR Wallet",
-              verificationStatus = VerificationStatus.UNKNOWN.name,
-              scanResult = "MATCHED",
-            )
+            withTimeoutOrNull(4_000L) {
+              container.userWalletRepository.recordScan(
+                barcodeValue = qrResolution.address,
+                barcodeFormat = format.label,
+                productName = "BEP-20 Wallet Address",
+                brand = qrResolution.network,
+                category = "Crypto QR",
+                description = qrResolution.address,
+                imageUrl = "",
+                sourceProvider = "QR Wallet",
+                verificationStatus = VerificationStatus.UNKNOWN.name,
+                scanResult = "MATCHED",
+              )
+            }
           }
         }
         _uiState.value = ScannerUiState.QrWalletDetected(
@@ -201,18 +220,20 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
         _detectionPulseSeq.value = _detectionPulseSeq.value + 1L
         viewModelScope.launch {
           runCatching {
-            container.userWalletRepository.recordScan(
-              barcodeValue = clean.take(128),
-              barcodeFormat = format.label,
-              productName = "Promo: ${qrResolution.code}",
-              brand = qrResolution.campaignHint.orEmpty(),
-              category = "Promotional QR",
-              description = "Promo code ${qrResolution.code}",
-              imageUrl = "",
-              sourceProvider = "QR Promo",
-              verificationStatus = VerificationStatus.UNKNOWN.name,
-              scanResult = "MATCHED",
-            )
+            withTimeoutOrNull(4_000L) {
+              container.userWalletRepository.recordScan(
+                barcodeValue = clean.take(128),
+                barcodeFormat = format.label,
+                productName = "Promo: ${qrResolution.code}",
+                brand = qrResolution.campaignHint.orEmpty(),
+                category = "Promotional QR",
+                description = "Promo code ${qrResolution.code}",
+                imageUrl = "",
+                sourceProvider = "QR Promo",
+                verificationStatus = VerificationStatus.UNKNOWN.name,
+                scanResult = "MATCHED",
+              )
+            }
           }
         }
         _uiState.value = ScannerUiState.QrPromoDetected(
@@ -265,33 +286,21 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
   }
 
   private fun lookupValidatedBarcode(barcode: String, format: SupportedBarcodeFormat) {
-    viewModelScope.launch {
+    activeLookupJob?.cancel()
+    val seq = ++lookupSeq
+    activeLookupJob = viewModelScope.launch {
       _uiState.value = ScannerUiState.LookingUp(barcode, format)
-      when (val outcome = runCatching { container.productRepository.lookupByBarcode(barcode) }.getOrNull()) {
+      val outcome = runCatching {
+        withTimeoutOrNull(12_000L) {
+          container.productRepository.lookupByBarcode(barcode)
+        }
+      }.getOrNull()
+
+      if (seq != lookupSeq) return@launch
+
+      when (outcome) {
         is ProductLookupOutcome.Found -> {
           val product = outcome.product
-          runCatching {
-            container.productRepository.syncScannedProductToFirestore(product)
-          }
-          runCatching {
-            container.userWalletRepository.recordScan(
-              barcodeValue = barcode,
-              barcodeFormat = format.label,
-              productName = product.name,
-              brand = product.brand,
-              category = product.category,
-              description = product.description,
-              imageUrl = product.imageUrl,
-              sourceProvider = product.dataProvider,
-              verificationStatus = product.verificationStatus,
-              scanResult = "MATCHED",
-              quantity = outcome.apiMetadata.quantity,
-              nutriscoreGrade = outcome.apiMetadata.nutriscoreGrade,
-              ecoscoreGrade = outcome.apiMetadata.ecoscoreGrade,
-              packaging = outcome.apiMetadata.packaging,
-              stores = outcome.apiMetadata.stores.take(3).joinToString(", "),
-            )
-          }
           _uiState.value = ScannerUiState.Matched(
             barcode = barcode,
             format = format,
@@ -299,47 +308,86 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
             fromOfflineCache = outcome.fromOfflineCache,
             apiMetadata = outcome.apiMetadata,
           )
+          viewModelScope.launch {
+            runCatching {
+              withTimeoutOrNull(4_000L) {
+                container.productRepository.syncScannedProductToFirestore(product)
+              }
+            }
+            runCatching {
+              withTimeoutOrNull(4_000L) {
+                container.userWalletRepository.recordScan(
+                  barcodeValue = barcode,
+                  barcodeFormat = format.label,
+                  productName = product.name,
+                  brand = product.brand,
+                  category = product.category,
+                  description = product.description,
+                  imageUrl = product.imageUrl,
+                  sourceProvider = product.dataProvider,
+                  verificationStatus = product.verificationStatus,
+                  scanResult = "MATCHED",
+                  quantity = outcome.apiMetadata.quantity,
+                  nutriscoreGrade = outcome.apiMetadata.nutriscoreGrade,
+                  ecoscoreGrade = outcome.apiMetadata.ecoscoreGrade,
+                  packaging = outcome.apiMetadata.packaging,
+                  stores = outcome.apiMetadata.stores.take(3).joinToString(", "),
+                )
+              }
+            }
+          }
         }
         is ProductLookupOutcome.NetworkError -> {
-          runCatching {
-            container.userWalletRepository.recordScan(
-              barcodeValue = barcode,
-              barcodeFormat = format.label,
-              productName = "Pending Lookup ($barcode)",
-              brand = "",
-              category = "",
-              description = outcome.message,
-              imageUrl = "",
-              sourceProvider = "Network Pending",
-              verificationStatus = VerificationStatus.UNKNOWN.name,
-              scanResult = "NOT_FOUND",
-            )
-          }
           _uiState.value = ScannerUiState.NotFound(barcode, format)
+          viewModelScope.launch {
+            runCatching {
+              withTimeoutOrNull(4_000L) {
+                container.userWalletRepository.recordScan(
+                  barcodeValue = barcode,
+                  barcodeFormat = format.label,
+                  productName = "Pending Lookup ($barcode)",
+                  brand = "",
+                  category = "",
+                  description = outcome.message,
+                  imageUrl = "",
+                  sourceProvider = "Network Pending",
+                  verificationStatus = VerificationStatus.UNKNOWN.name,
+                  scanResult = "NOT_FOUND",
+                )
+              }
+            }
+          }
         }
         is ProductLookupOutcome.NotFound, null -> {
-          runCatching {
-            container.userWalletRepository.recordScan(
-              barcodeValue = barcode,
-              barcodeFormat = format.label,
-              productName = "Unlisted Barcode",
-              brand = "",
-              category = "",
-              description = "No catalog match returned",
-              imageUrl = "",
-              sourceProvider = "None",
-              verificationStatus = VerificationStatus.UNKNOWN.name,
-              scanResult = "NOT_FOUND",
-            )
-          }
           _uiState.value = ScannerUiState.NotFound(barcode, format)
+          viewModelScope.launch {
+            runCatching {
+              withTimeoutOrNull(4_000L) {
+                container.userWalletRepository.recordScan(
+                  barcodeValue = barcode,
+                  barcodeFormat = format.label,
+                  productName = "Unlisted Barcode",
+                  brand = "",
+                  category = "",
+                  description = "No catalog match returned",
+                  imageUrl = "",
+                  sourceProvider = "None",
+                  verificationStatus = VerificationStatus.UNKNOWN.name,
+                  scanResult = "NOT_FOUND",
+                )
+              }
+            }
+          }
         }
       }
     }
   }
 
   fun resetScanner() {
-    lastProcessedBarcode = null
+    activeLookupJob?.cancel()
+    activeLookupJob = null
+    lookupSeq++
+    lastResetAtMs = System.currentTimeMillis()
     _uiState.value = ScannerUiState.Idle
   }
 

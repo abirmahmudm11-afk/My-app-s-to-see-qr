@@ -71,6 +71,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+import android.util.Log
+import java.lang.ref.WeakReference
+
 private fun isRobolectricEnvironment(): Boolean =
   Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
 
@@ -84,12 +87,22 @@ object AdMobSdkInitializer {
   fun initialize(context: Context) {
     if (isRobolectricEnvironment() || initStarted) return
     initStarted = true
-    runCatching {
-      MobileAds.initialize(context.applicationContext) {
-        _isInitialized.value = true
+    val appCtx = context.applicationContext
+    val runInit = Runnable {
+      runCatching {
+        MobileAds.initialize(appCtx) { initStatus ->
+          Log.d("AdMobSdkInitializer", "MobileAds initialized: ${initStatus.adapterStatusMap.keys}")
+          _isInitialized.value = true
+        }
+      }.onFailure { err ->
+        Log.w("AdMobSdkInitializer", "MobileAds.initialize failed: ${err.message}")
+        initStarted = false
       }
-    }.onFailure {
-      initStarted = false
+    }
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+      runInit.run()
+    } else {
+      Handler(Looper.getMainLooper()).post(runInit)
     }
   }
 }
@@ -160,19 +173,41 @@ private class ActiveImpressionSession(
   }
 }
 
+private data class PendingRewardedShow(
+  val activityRef: WeakReference<Activity>,
+  val triggerSource: String,
+  val scannedCode: String,
+  val onRewardCompleted: (RewardedAdPaidResult) -> Unit,
+  val onUnavailableOrDismissed: (String) -> Unit,
+  val requestedAtMs: Long,
+)
+
 @Stable
 class RewardedAdController(
   private val appContext: Context,
   val adUnitId: String,
+  initialActivity: Activity? = null,
 ) {
   private val mainHandler = Handler(Looper.getMainLooper())
+  private var activityRef: WeakReference<Activity> = WeakReference(initialActivity)
   private var loadedAd: RewardedAd? = null
   private var isDisposed = false
+  private var retryAttempt = 0
+  private var pendingRetryRunnable: Runnable? = null
+  private var pendingInitFallbackRunnable: Runnable? = null
+  private var pendingShow: PendingRewardedShow? = null
+  private var pendingShowTimeoutRunnable: Runnable? = null
 
   private val _loadState = MutableStateFlow<RewardedAdLoadState>(RewardedAdLoadState.Idle)
   val loadState: StateFlow<RewardedAdLoadState> = _loadState.asStateFlow()
 
-  fun preload(forceRetry: Boolean = false) {
+  fun updateActivity(activity: Activity?) {
+    if (activity != null) {
+      activityRef = WeakReference(activity)
+    }
+  }
+
+  fun preload(forceRetry: Boolean = false, waitForSdkInit: Boolean = true) {
     if (isDisposed || isRobolectricEnvironment()) return
     if (adUnitId.isBlank()) {
       _loadState.value = RewardedAdLoadState.Unavailable("Rewarded ad unit ID not configured.")
@@ -181,37 +216,136 @@ class RewardedAdController(
     if (loadedAd != null || _loadState.value is RewardedAdLoadState.Loading || _loadState.value is RewardedAdLoadState.Showing) {
       return
     }
-    if (!forceRetry && _loadState.value is RewardedAdLoadState.Unavailable) return
+    if (forceRetry) {
+      retryAttempt = 0
+      pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+      pendingRetryRunnable = null
+    } else if (_loadState.value is RewardedAdLoadState.Unavailable) {
+      return
+    }
 
     AdMobSdkInitializer.initialize(appContext)
-    _loadState.value = RewardedAdLoadState.Loading
-    runCatching {
-      RewardedAd.load(
-        appContext,
-        adUnitId,
-        AdRequest.Builder().build(),
-        object : RewardedAdLoadCallback() {
-          override fun onAdLoaded(ad: RewardedAd) {
-            if (isDisposed) return
-            loadedAd = ad
-            _loadState.value = RewardedAdLoadState.Ready
+    if (waitForSdkInit && !AdMobSdkInitializer.isInitialized.value) {
+      // Wait briefly for MobileAds.initialize callback before issuing the first ad request
+      if (pendingInitFallbackRunnable == null) {
+        val fallback = Runnable {
+          pendingInitFallbackRunnable = null
+          if (!isDisposed && loadedAd == null) {
+            preload(forceRetry = forceRetry, waitForSdkInit = false)
           }
-
-          override fun onAdFailedToLoad(error: LoadAdError) {
-            if (isDisposed) return
-            loadedAd = null
-            _loadState.value = RewardedAdLoadState.Unavailable(
-              "Ad unavailable (${error.code}): ${error.message}",
-            )
-          }
-        },
-      )
-    }.onFailure { err ->
-      loadedAd = null
-      _loadState.value = RewardedAdLoadState.Unavailable(
-        err.message ?: "Unable to initialize rewarded ad SDK.",
-      )
+        }
+        pendingInitFallbackRunnable = fallback
+        mainHandler.postDelayed(fallback, 2_500L)
+      }
+      return
     }
+
+    pendingInitFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+    pendingInitFallbackRunnable = null
+
+    val loadContext = activityRef.get()?.takeUnless { it.isFinishing || it.isDestroyed } ?: appContext
+    _loadState.value = RewardedAdLoadState.Loading
+    val startLoad = Runnable {
+      if (isDisposed) return@Runnable
+      runCatching {
+        RewardedAd.load(
+          loadContext,
+          adUnitId,
+          AdRequest.Builder().build(),
+          object : RewardedAdLoadCallback() {
+            override fun onAdLoaded(ad: RewardedAd) {
+              if (isDisposed) return
+              retryAttempt = 0
+              loadedAd = ad
+              _loadState.value = RewardedAdLoadState.Ready
+              val queued = pendingShow
+              if (queued != null) {
+                clearPendingShow()
+                val ageMs = System.currentTimeMillis() - queued.requestedAtMs
+                val queuedActivity = queued.activityRef.get()
+                if (ageMs <= 8_000L && queuedActivity != null && !queuedActivity.isFinishing && !queuedActivity.isDestroyed) {
+                  showRewardedAd(
+                    activityContext = queuedActivity,
+                    triggerSource = queued.triggerSource,
+                    scannedCode = queued.scannedCode,
+                    onRewardCompleted = queued.onRewardCompleted,
+                    onUnavailableOrDismissed = queued.onUnavailableOrDismissed,
+                  )
+                }
+              }
+            }
+
+            override fun onAdFailedToLoad(error: LoadAdError) {
+              if (isDisposed) return
+              loadedAd = null
+              Log.w("RewardedAdController", "RewardedAd failed to load (code=${error.code}, domain=${error.domain}): ${error.message}")
+              val friendlyMsg = when (error.code) {
+                AdRequest.ERROR_CODE_NO_FILL -> "No ad inventory available right now (AdMob No Fill). Retrying automatically…"
+                AdRequest.ERROR_CODE_NETWORK_ERROR -> "Network unavailable while loading ad. Check internet and tap Retry."
+                AdRequest.ERROR_CODE_INVALID_REQUEST -> "Ad request rejected (${error.message}). Check AdMob unit ID."
+                AdRequest.ERROR_CODE_APP_ID_MISSING -> "AdMob App ID missing from manifest."
+                else -> "Ad unavailable (${error.code}): ${error.message}"
+              }
+              _loadState.value = RewardedAdLoadState.Unavailable(friendlyMsg)
+
+              val queued = pendingShow
+              if (queued != null) {
+                clearPendingShow()
+                queued.onUnavailableOrDismissed(friendlyMsg)
+              }
+              scheduleAutoRetry(error.code)
+            }
+          },
+        )
+      }.onFailure { err ->
+        loadedAd = null
+        val msg = err.message ?: "Unable to initialize rewarded ad SDK."
+        _loadState.value = RewardedAdLoadState.Unavailable(msg)
+        val queued = pendingShow
+        if (queued != null) {
+          clearPendingShow()
+          queued.onUnavailableOrDismissed(msg)
+        }
+      }
+    }
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+      startLoad.run()
+    } else {
+      mainHandler.post(startLoad)
+    }
+  }
+
+  private fun scheduleAutoRetry(errorCode: Int) {
+    if (isDisposed) return
+    if (errorCode == AdRequest.ERROR_CODE_INVALID_REQUEST || errorCode == AdRequest.ERROR_CODE_APP_ID_MISSING) {
+      return
+    }
+    if (retryAttempt >= 4) return
+    val delayMs = when (retryAttempt) {
+      0 -> 4_000L
+      1 -> 8_000L
+      2 -> 15_000L
+      else -> 30_000L
+    }
+    retryAttempt++
+    pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+    val retryTask = Runnable {
+      pendingRetryRunnable = null
+      if (!isDisposed && loadedAd == null && _loadState.value !is RewardedAdLoadState.Showing) {
+        if (_loadState.value is RewardedAdLoadState.Unavailable) {
+          _loadState.value = RewardedAdLoadState.Idle
+        }
+        preload(forceRetry = false, waitForSdkInit = false)
+      }
+    }
+    pendingRetryRunnable = retryTask
+    mainHandler.postDelayed(retryTask, delayMs)
+  }
+
+  private fun clearPendingShow() {
+    pendingShow = null
+    pendingShowTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+    pendingShowTimeoutRunnable = null
   }
 
   /**
@@ -231,23 +365,42 @@ class RewardedAdController(
       return
     }
     val activity = activityContext.findActivity()
-    if (activity == null) {
+    if (activity == null || activity.isFinishing || activity.isDestroyed) {
       onUnavailableOrDismissed("Unable to find foreground Activity to display ad.")
       return
     }
+    updateActivity(activity)
 
     val ad = loadedAd
     if (ad == null) {
-      preload(forceRetry = true)
-      val msg = when (val state = _loadState.value) {
-        is RewardedAdLoadState.Unavailable -> "${state.message}. Retrying ad load..."
-        is RewardedAdLoadState.Loading -> "Loading rewarded ad, please try again in a moment..."
-        else -> "Rewarded ad is loading. Please tap again in a second."
+      clearPendingShow()
+      pendingShow = PendingRewardedShow(
+        activityRef = WeakReference(activity),
+        triggerSource = triggerSource,
+        scannedCode = scannedCode,
+        onRewardCompleted = onRewardCompleted,
+        onUnavailableOrDismissed = onUnavailableOrDismissed,
+        requestedAtMs = System.currentTimeMillis(),
+      )
+      val timeoutTask = Runnable {
+        val expired = pendingShow
+        if (expired != null) {
+          clearPendingShow()
+          val msg = when (val state = _loadState.value) {
+            is RewardedAdLoadState.Unavailable -> state.message
+            else -> "Rewarded ad is still loading. Please tap Watch Ad again in a moment."
+          }
+          expired.onUnavailableOrDismissed(msg)
+        }
       }
-      onUnavailableOrDismissed(msg)
+      pendingShowTimeoutRunnable = timeoutTask
+      mainHandler.postDelayed(timeoutTask, 6_500L)
+
+      preload(forceRetry = true, waitForSdkInit = false)
       return
     }
 
+    clearPendingShow()
     loadedAd = null
     _loadState.value = RewardedAdLoadState.Showing
 
@@ -304,6 +457,9 @@ class RewardedAdController(
   fun dispose() {
     isDisposed = true
     loadedAd = null
+    clearPendingShow()
+    pendingRetryRunnable = null
+    pendingInitFallbackRunnable = null
     mainHandler.removeCallbacksAndMessages(null)
   }
 }
@@ -313,6 +469,7 @@ fun rememberRewardedAdController(
   adUnitId: String? = null,
 ): RewardedAdController {
   val context = LocalContext.current
+  val activity = remember(context) { context.findActivity() }
   val lifecycleOwner = LocalLifecycleOwner.current
   val isInspection = LocalInspectionMode.current
   val sdkInitialized by AdMobSdkInitializer.isInitialized.collectAsStateWithLifecycle()
@@ -320,16 +477,20 @@ fun rememberRewardedAdController(
     adUnitId?.takeIf { it.isNotBlank() } ?: context.getString(R.string.admob_rewarded_unit_id)
   }
   val controller = remember(resolvedUnitId, context.applicationContext) {
-    RewardedAdController(context.applicationContext, resolvedUnitId)
+    RewardedAdController(context.applicationContext, resolvedUnitId, activity)
+  }
+  LaunchedEffect(controller, activity) {
+    controller.updateActivity(activity)
   }
   LaunchedEffect(controller, sdkInitialized, isInspection) {
     if (!isInspection && !isRobolectricEnvironment() && sdkInitialized) {
-      controller.preload()
+      controller.preload(forceRetry = true, waitForSdkInit = false)
     }
   }
   DisposableEffect(controller, lifecycleOwner, isInspection) {
     val observer = LifecycleEventObserver { _, event ->
       if (!isInspection && !isRobolectricEnvironment() && event == Lifecycle.Event.ON_RESUME) {
+        controller.updateActivity(context.findActivity())
         val state = controller.loadState.value
         if (state is RewardedAdLoadState.Idle || state is RewardedAdLoadState.Unavailable) {
           controller.preload(forceRetry = true)

@@ -84,7 +84,9 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Paid
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
@@ -206,6 +208,7 @@ fun ScanScreen(
   onOpenQrGenerator: () -> Unit = {},
   onOpenRewardsOrPromo: (String?) -> Unit,
   onWatchRewardedAdForScan: (triggerSource: String, scannedCode: String) -> Unit = { _, _ -> },
+  onRetryRewardedAd: () -> Unit = {},
   onShowMessage: (String) -> Unit,
 ) {
   val context = LocalContext.current
@@ -270,8 +273,14 @@ fun ScanScreen(
     }
   }
 
+  var isScannerPaused by remember { mutableStateOf(false) }
+  var isLifecycleResumed by remember { mutableStateOf(true) }
+  val initialPulseSeq = remember { scannerViewModel.detectionPulseSeq.value }
+  var lastFeedbackPulseSeq by remember { mutableLongStateOf(initialPulseSeq) }
+
   LaunchedEffect(detectionPulseSeq) {
-    if (detectionPulseSeq > 0L) {
+    if (detectionPulseSeq > 0L && detectionPulseSeq != lastFeedbackPulseSeq) {
+      lastFeedbackPulseSeq = detectionPulseSeq
       detectionLocked = true
       feedbackPlayer.playSuccessFeedback(
         soundEnabled = soundFeedbackEnabled,
@@ -302,7 +311,7 @@ fun ScanScreen(
   }
 
   // Automatically open detected web URLs in the system browser when enabled in Settings
-  var lastAutoOpenedPulseSeq by remember { mutableLongStateOf(0L) }
+  var lastAutoOpenedPulseSeq by remember { mutableLongStateOf(initialPulseSeq) }
   LaunchedEffect(detectionPulseSeq, uiState, autoOpenQrUrls) {
     val current = uiState
     if (
@@ -325,7 +334,7 @@ fun ScanScreen(
   }
 
   // Opt-in automatic rewarded ad display after a successful barcode or QR scan
-  var lastAutoRewardedPulseSeq by remember { mutableLongStateOf(0L) }
+  var lastAutoRewardedPulseSeq by remember { mutableLongStateOf(initialPulseSeq) }
   LaunchedEffect(detectionPulseSeq, uiState, autoRewardedAdOnScan, isSignedIn, adLoadState) {
     if (
       autoRewardedAdOnScan &&
@@ -421,15 +430,23 @@ fun ScanScreen(
 
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_RESUME) {
-        hasCameraPermission = ContextCompat.checkSelfPermission(
-          context,
-          Manifest.permission.CAMERA,
-        ) == PackageManager.PERMISSION_GRANTED
+      when (event) {
+        Lifecycle.Event.ON_RESUME -> {
+          isLifecycleResumed = true
+          hasCameraPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA,
+          ) == PackageManager.PERMISSION_GRANTED
+        }
+        Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+          isLifecycleResumed = false
+        }
+        else -> Unit
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose {
+      isLifecycleResumed = false
       lifecycleOwner.lifecycle.removeObserver(observer)
     }
   }
@@ -442,9 +459,9 @@ fun ScanScreen(
     }
   }
 
-  LaunchedEffect(uiState, hasCameraPermission) {
+  LaunchedEffect(uiState, hasCameraPermission, isScannerPaused) {
     showIdleTip = false
-    if (hasCameraPermission && uiState is ScannerUiState.Idle) {
+    if (hasCameraPermission && !isScannerPaused && uiState is ScannerUiState.Idle) {
       delay(12_000L)
       showIdleTip = true
     }
@@ -609,7 +626,7 @@ fun ScanScreen(
           lifecycleOwner = lifecycleOwner,
           scanner = mlKitScanner,
           analysisExecutor = analysisExecutor,
-          paused = uiState !is ScannerUiState.Idle,
+          paused = isScannerPaused || !isLifecycleResumed || uiState !is ScannerUiState.Idle || showManualDialog || isDecodingPhoto || adLoadState is RewardedAdLoadState.Showing,
           onCameraBound = { cam ->
             cameraUnavailableReason = null
             boundCamera = cam
@@ -625,7 +642,9 @@ fun ScanScreen(
             cameraUnavailableReason = reason
           },
           onBarcodeDetected = { raw, format ->
-            scannerViewModel.processScannedBarcode(raw, format, fromCamera = true)
+            if (!isScannerPaused && !showManualDialog && !isDecodingPhoto) {
+              scannerViewModel.processScannedBarcode(raw, format, fromCamera = true)
+            }
           },
         )
       } else if (hasCameraPermission && cameraUnavailableReason != null) {
@@ -713,7 +732,7 @@ fun ScanScreen(
       }
 
       val isProcessingScan = isDecodingPhoto || uiState is ScannerUiState.LookingUp
-      val isLiveScanning = hasCameraPermission && cameraUnavailableReason == null && uiState is ScannerUiState.Idle && !isDecodingPhoto
+      val isLiveScanning = hasCameraPermission && cameraUnavailableReason == null && !isScannerPaused && isLifecycleResumed && uiState is ScannerUiState.Idle && !isDecodingPhoto
 
       if ((hasCameraPermission && cameraUnavailableReason == null) || uiState !is ScannerUiState.Idle || isDecodingPhoto) {
         ScanningReticleOverlay(
@@ -727,16 +746,16 @@ fun ScanScreen(
         )
       }
 
-      // Live viewfinder scanning indicator pill (Top-Start)
+      // Live viewfinder scanning / pause toggle pill (Top-Start)
       androidx.compose.animation.AnimatedVisibility(
-        visible = isLiveScanning && !detectionLocked,
+        visible = hasCameraPermission && cameraUnavailableReason == null && uiState is ScannerUiState.Idle && !detectionLocked && !isDecodingPhoto,
         enter = fadeIn(tween(150)),
         exit = fadeOut(tween(120)),
         modifier = Modifier
           .align(Alignment.TopStart)
           .padding(12.dp),
       ) {
-        val livePulseAlpha = if (!reducedMotion) {
+        val livePulseAlpha = if (isLiveScanning && !reducedMotion) {
           val pulseTransition = rememberInfiniteTransition(label = "liveScanDot")
           val dotAlpha by pulseTransition.animateFloat(
             initialValue = 0.45f,
@@ -752,10 +771,23 @@ fun ScanScreen(
           1f
         }
         Surface(
-          color = ViewfinderSurface.copy(alpha = 0.88f),
+          color = ViewfinderSurface.copy(alpha = 0.9f),
           shape = RoundedCornerShape(999.dp),
-          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-          modifier = Modifier.testTag("scanner_live_status_pill"),
+          border = BorderStroke(
+            1.dp,
+            if (isScannerPaused) ReticleAmber.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.18f),
+          ),
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(999.dp))
+            .bounceClickable {
+              val nextPaused = !isScannerPaused
+              isScannerPaused = nextPaused
+              if (nextPaused) {
+                scannerViewModel.resetScanner()
+              }
+            }
+            .testTag("scanner_live_status_pill"),
         ) {
           Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -766,12 +798,20 @@ fun ScanScreen(
               modifier = Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(ReticleAmber.copy(alpha = livePulseAlpha)),
+                .background(
+                  if (isScannerPaused) ViewfinderMuted else ReticleAmber.copy(alpha = livePulseAlpha),
+                ),
             )
             Text(
-              text = "Scanning",
+              text = if (isScannerPaused) "Paused · Tap to Resume" else "Scanning · Tap to Stop",
               style = MaterialTheme.typography.labelMedium,
               color = Color.White,
+            )
+            Icon(
+              imageVector = if (isScannerPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+              contentDescription = if (isScannerPaused) "Resume scanning" else "Pause scanning",
+              tint = if (isScannerPaused) ReticleAmber else Color.White,
+              modifier = Modifier.size(16.dp),
             )
           }
         }
@@ -922,6 +962,12 @@ fun ScanScreen(
         }
       }
 
+      if (uiState is ScannerUiState.LookingUp) {
+        BackHandler {
+          scannerViewModel.resetScanner()
+        }
+      }
+
       androidx.compose.animation.AnimatedVisibility(
         visible = uiState is ScannerUiState.LookingUp,
         enter = fadeIn(tween(if (reducedMotion) 0 else 180)) +
@@ -944,12 +990,12 @@ fun ScanScreen(
               border = BorderStroke(1.dp, SignalIndigoDark.copy(alpha = 0.6f)),
             ) {
               Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                modifier = Modifier.padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), color = ReticleAmber, strokeWidth = 2.dp)
-                Column {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                   Text(
                     text = "Looking up ${lookupState.barcode}",
                     style = MaterialTheme.typography.titleSmall,
@@ -961,6 +1007,17 @@ fun ScanScreen(
                     text = lookupState.format.label,
                     style = MaterialTheme.typography.labelSmall,
                     color = ViewfinderMuted,
+                  )
+                }
+                AnimatedIconButton(
+                  onClick = { scannerViewModel.resetScanner() },
+                  modifier = Modifier.testTag("scanner_cancel_lookup_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Stop lookup",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
                   )
                 }
               }
@@ -991,7 +1048,7 @@ fun ScanScreen(
           is RewardedAdLoadState.Ready -> "Rewarded Ad Ready (+10%)" to LedgerJadeDark
           is RewardedAdLoadState.Loading -> "Preloading Rewarded Ad…" to ReticleAmber
           is RewardedAdLoadState.Showing -> "Playing Rewarded Ad…" to SignalIndigoDark
-          is RewardedAdLoadState.Unavailable -> "Ad Standby (Tap in Sheet)" to ViewfinderMuted
+          is RewardedAdLoadState.Unavailable -> "Ad Standby (Tap to Retry)" to ViewfinderMuted
           is RewardedAdLoadState.Idle -> "Initializing Ad SDK…" to ViewfinderMuted
         }
         Surface(
@@ -1000,6 +1057,13 @@ fun ScanScreen(
           border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
           modifier = Modifier
             .weight(1f, fill = false)
+            .clip(RoundedCornerShape(999.dp))
+            .clickable {
+              onRetryRewardedAd()
+              if (adLoadState is RewardedAdLoadState.Unavailable) {
+                onShowMessage(adLoadState.message)
+              }
+            }
             .semantics(mergeDescendants = true) {}
             .testTag("scanner_ad_status_pill"),
         ) {
@@ -1614,7 +1678,10 @@ fun ScanScreen(
               )
               Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AnimatedOutlinedButton(
-                  onClick = { scannerViewModel.resetScanner() },
+                  onClick = {
+                    isScannerPaused = false
+                    scannerViewModel.resetScanner()
+                  },
                   modifier = Modifier
                     .weight(1f)
                     .height(48.dp),
@@ -1734,7 +1801,10 @@ fun ScanScreen(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
               AnimatedOutlinedButton(
-                onClick = { scannerViewModel.resetScanner() },
+                onClick = {
+                  isScannerPaused = false
+                  scannerViewModel.resetScanner()
+                },
                 modifier = Modifier
                   .weight(1f)
                   .height(48.dp),
@@ -2396,7 +2466,10 @@ fun ScanScreen(
                 Text("Enter Manually", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
               AnimatedButton(
-                onClick = { scannerViewModel.resetScanner() },
+                onClick = {
+                  isScannerPaused = false
+                  scannerViewModel.resetScanner()
+                },
                 modifier = Modifier
                   .weight(1f)
                   .height(48.dp),

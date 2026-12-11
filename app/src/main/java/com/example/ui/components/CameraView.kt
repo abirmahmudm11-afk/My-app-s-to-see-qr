@@ -109,6 +109,18 @@ fun CameraView(
   val latestOnCameraBound by rememberUpdatedState(onCameraBound)
   val latestOnCameraUnavailable by rememberUpdatedState(onCameraUnavailable)
   val isProcessingFrame = remember { AtomicBoolean(false) }
+  val imageAnalysisRef = remember { mutableStateOf<ImageAnalysis?>(null) }
+  val analyzerState = remember { mutableStateOf<ImageAnalysis.Analyzer?>(null) }
+
+  androidx.compose.runtime.LaunchedEffect(paused, imageAnalysisRef.value, analyzerState.value) {
+    val analysis = imageAnalysisRef.value ?: return@LaunchedEffect
+    val analyzer = analyzerState.value
+    if (paused || analyzer == null) {
+      runCatching { analysis.clearAnalyzer() }
+    } else if (activeExecutor != null) {
+      runCatching { analysis.setAnalyzer(activeExecutor, analyzer) }
+    }
+  }
 
   DisposableEffect(lifecycleOwner, activeScanner, activeExecutor) {
     val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
@@ -184,34 +196,36 @@ fun CameraView(
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .build()
 
-          if (activeExecutor != null) {
-            imageAnalysis.setAnalyzer(activeExecutor) { imageProxy ->
-              val nowMs = SystemClock.elapsedRealtime()
-              if (
-                isDisposed ||
-                pausedState.value ||
-                (nowMs - lastAnalyzedMs) < throttleMs ||
-                !isProcessingFrame.compareAndSet(false, true)
-              ) {
-                imageProxy.close()
-                return@setAnalyzer
-              }
-              val mediaImage = imageProxy.image
-              if (mediaImage != null && activeScanner != null) {
-                lastAnalyzedMs = nowMs
+          val frameAnalyzer = ImageAnalysis.Analyzer { imageProxy ->
+            val nowMs = SystemClock.elapsedRealtime()
+            val isLifecycleActive = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            if (
+              isDisposed ||
+              pausedState.value ||
+              !isLifecycleActive ||
+              (nowMs - lastAnalyzedMs) < throttleMs ||
+              !isProcessingFrame.compareAndSet(false, true)
+            ) {
+              imageProxy.close()
+              return@Analyzer
+            }
+            val mediaImage = imageProxy.image
+            if (mediaImage != null && activeScanner != null) {
+              lastAnalyzedMs = nowMs
+              runCatching {
                 val inputImage = InputImage.fromMediaImage(
                   mediaImage,
                   imageProxy.imageInfo.rotationDegrees,
                 )
                 activeScanner.process(inputImage)
                   .addOnSuccessListener { barcodes ->
-                    if (isDisposed) return@addOnSuccessListener
+                    if (isDisposed || pausedState.value) return@addOnSuccessListener
                     val match = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }
                     if (match != null) {
                       val value = match.rawValue.orEmpty()
                       val fmt = SupportedBarcodeFormat.fromMlKitFormat(match.format)
                       mainExecutor.execute {
-                        if (!isDisposed) {
+                        if (!isDisposed && !pausedState.value) {
                           latestOnBarcodeDetected(value, fmt)
                         }
                       }
@@ -221,11 +235,20 @@ fun CameraView(
                     isProcessingFrame.set(false)
                     imageProxy.close()
                   }
-              } else {
+              }.onFailure {
                 isProcessingFrame.set(false)
                 imageProxy.close()
               }
+            } else {
+              isProcessingFrame.set(false)
+              imageProxy.close()
             }
+          }
+
+          imageAnalysisRef.value = imageAnalysis
+          analyzerState.value = frameAnalyzer
+          if (!pausedState.value && activeExecutor != null) {
+            imageAnalysis.setAnalyzer(activeExecutor, frameAnalyzer)
           }
 
           cameraProvider.unbindAll()
@@ -246,6 +269,10 @@ fun CameraView(
 
     onDispose {
       isDisposed = true
+      runCatching { imageAnalysisRef.value?.clearAnalyzer() }
+      imageAnalysisRef.value = null
+      analyzerState.value = null
+      isProcessingFrame.set(false)
       previewView.setOnTouchListener(null)
       runCatching { cameraRef?.cameraControl?.enableTorch(false) }
       runCatching { providerRef?.unbindAll() }
