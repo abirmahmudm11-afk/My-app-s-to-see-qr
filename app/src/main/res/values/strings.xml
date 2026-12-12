@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Scan2Money</string>
     <string name="admob_app_id" translatable="false">ca-app-pub-5802460072817241~2672172359</string>
-    <string name="admob_banner_unit_id" translatable="false">ca-app-pub-5802460072817241/1598376798</string>
+    <string name="admob_banner_unit_id" translatable="false">ca-app-pub-5802460072817241/9846078030</string>
     <string name="admob_rewarded_unit_id" translatable="false">ca-app-pub-5802460072817241/1598376798</string>
     <string name="about_title">About Scan2Money</string>
     <string name="about_tagline">Barcode &amp; QR Scanner • Cashback &amp; Ad Rewards</string>

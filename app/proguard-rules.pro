@@ -7,69 +7,35 @@
 -keep class com.example.data.local.** { *; }
 -keepclassmembers class com.example.data.local.** { *; }
 
-# Retrofit & OkHttp
--keepattributes Exceptions
--dontwarn retrofit2.**
--keep class retrofit2.** { *; }
--keepclasseswithmembers class * {
-    @retrofit2.http.* <methods>;
-}
--dontwarn okhttp3.**
--dontwarn okio.**
-
-# Moshi codegen & reflection
--keepclasseswithmembers class * {
-    @com.squareup.moshi.* <methods>;
+# Moshi reflection (KotlinJsonAdapterFactory) & codegen
+-keepclassmembers class * {
+    @com.squareup.moshi.Json <fields>;
 }
 -keep @com.squareup.moshi.JsonClass class * { *; }
 
-# Kotlinx Serialization
--keepattributes *Annotation*, InnerClasses
--dontnote kotlinx.serialization.AnnotationsKt
--keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
--keepclasseswithmembers class kotlinx.serialization.json.** { kotlinx.serialization.KSerializer serializer(...); }
--keep,includedescriptorclasses class com.example.**$$serializer { *; }
--keepclassmembers class com.example.** { *** Companion; }
--keepclasseswithmembers class com.example.** { kotlinx.serialization.KSerializer serializer(...); }
+# Retrofit & OkHttp
+-keepattributes Exceptions
+-dontwarn retrofit2.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
 
-# ML Kit Barcode Scanning & CameraX
--keep class com.google.mlkit.** { *; }
+# ML Kit, AdMob, Credentials, Recaptcha, ZXing (consumer rules bundled in AARs)
 -dontwarn com.google.mlkit.**
--keep class androidx.camera.** { *; }
+-dontwarn com.google.android.gms.**
+-dontwarn com.google.android.recaptcha.**
+-dontwarn com.google.zxing.**
 
-# Google Mobile Ads (AdMob)
--keep class com.google.android.gms.ads.** { *; }
--dontwarn com.google.android.gms.ads.**
-
-# Firebase Firestore & Auth & Credential Manager & Play Services Auth
--keep class com.google.firebase.** { *; }
--keep class androidx.credentials.** { *; }
--keep class androidx.credentials.playservices.** { *; }
+# Credential Manager Play Services implementation loaded via reflection
 -keepnames class androidx.credentials.playservices.CredentialProviderPlayServicesImpl
 -keepclassmembers class androidx.credentials.playservices.CredentialProviderPlayServicesImpl {
     public <init>(...);
-    *;
 }
 -keep class * implements androidx.credentials.CredentialProvider {
     public <init>(...);
-    *;
 }
--keep class com.google.android.libraries.identity.googleid.** { *; }
--keep class com.google.android.gms.auth.** { *; }
--keep class com.google.android.gms.common.** { *; }
--keep class com.google.android.gms.signin.** { *; }
--keep class com.google.android.gms.tasks.** { *; }
--keep class com.google.android.recaptcha.** { *; }
--dontwarn com.google.android.recaptcha.**
 
-# ZXing QR Code Generation
--keep class com.google.zxing.** { *; }
--dontwarn com.google.zxing.**
-
-# WorkManager Workers & Initializers
+# WorkManager Workers
 -keep class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
--keep class * extends androidx.work.Worker
--keep class * extends androidx.work.CoroutineWorker
--keep class androidx.work.** { *; }
+

@@ -81,12 +81,39 @@ function formatMb(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function resolveScreenshotsZip() {
+  const zipPath = path.join(ROOT, 'screenshots', 'scan2money-screenshots.zip');
+  try {
+    const stat = fs.statSync(zipPath);
+    if (stat.isFile() && stat.size > 0) {
+      return { filePath: zipPath, sizeBytes: stat.size };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function listScreenshotFiles() {
+  const dir = path.join(ROOT, 'screenshots');
+  try {
+    return fs.readdirSync(dir)
+      .filter((name) => name.endsWith('.png'))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
 function renderStatusHtml() {
   const apk = resolveArtifact('apk');
   const aab = resolveArtifact('aab');
+  const zip = resolveScreenshotsZip();
+  const screenshots = listScreenshotFiles();
 
   const apkMeta = apk ? formatMb(apk.sizeBytes) : 'Building...';
   const aabMeta = aab ? formatMb(aab.sizeBytes) : 'Run gradle bundleDebug';
+  const zipMeta = zip ? formatMb(zip.sizeBytes) : 'Not bundled';
 
   return `<!doctype html>
 <html lang="en">
@@ -204,13 +231,26 @@ function renderStatusHtml() {
         <strong>Download Play Bundle (AAB)</strong>
         <span>${aab ? aab.filename : 'scan2money-release.aab'} • ${aabMeta}</span>
       </a>
+      <a class="btn ${zip ? '' : 'disabled'}" href="/download/screenshots">
+        <strong>Download All Screenshots (ZIP)</strong>
+        <span>scan2money-screenshots.zip • ${zipMeta}</span>
+      </a>
+      <a class="btn" href="/download/app-ads.txt">
+        <strong>Download app-ads.txt</strong>
+        <span>AdMob publisher verification file</span>
+      </a>
     </div>
     <section class="specs">
       <div><span>Package ID</span><code>com.scanqrj</code></div>
       <div><span>Stack</span><code>Kotlin 2.1 • Compose M3 • CameraX • ML Kit</code></div>
       <div><span>Backend</span><code>Firebase Auth + Firestore</code></div>
+      <div><span>app-ads.txt URL</span><code><a href="/app-ads.txt" style="color:#9ae6b4">/app-ads.txt</a></code></div>
       <div><span>ADB Install</span><code>adb install src/${apk ? apk.filename : 'scan2money-release.apk'}</code></div>
     </section>
+    ${screenshots.length ? `<section class="specs" style="margin-top:16px">
+      <div><strong>Screenshots (${screenshots.length} files in /screenshots)</strong><span>Tap to download</span></div>
+      ${screenshots.map((f) => `<div><span>${f}</span><code><a href="/screenshots/${encodeURIComponent(f)}" style="color:#c8f135">Download PNG</a></code></div>`).join('')}
+    </section>` : ''}
   </main>
 </body>
 </html>`;
@@ -242,6 +282,80 @@ const server = http.createServer((req, res) => {
     } else {
       res.end(html);
     }
+    return;
+  }
+
+  if (urlPath === '/app-ads.txt' || urlPath === '/download/app-ads.txt') {
+    const appAdsPath = path.join(ROOT, 'app-ads.txt');
+    if (!fs.existsSync(appAdsPath)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
+      return;
+    }
+    const content = fs.readFileSync(appAdsPath, 'utf8');
+    const headers = {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-cache',
+    };
+    if (urlPath === '/download/app-ads.txt') {
+      headers['Content-Disposition'] = 'attachment; filename="app-ads.txt"';
+    }
+    res.writeHead(200, headers);
+    if (req.method === 'HEAD') {
+      res.end();
+    } else {
+      res.end(content);
+    }
+    return;
+  }
+
+  if (urlPath === '/download/screenshots') {
+    const zip = resolveScreenshotsZip();
+    if (!zip) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Screenshots archive not found.');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/zip',
+      'Content-Length': String(zip.sizeBytes),
+      'Content-Disposition': 'attachment; filename="scan2money-screenshots.zip"',
+      'Cache-Control': 'no-store',
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    fs.createReadStream(zip.filePath).pipe(res);
+    return;
+  }
+
+  if (urlPath.startsWith('/screenshots/')) {
+    const fileName = decodeURIComponent(urlPath.slice('/screenshots/'.length));
+    if (!fileName || fileName.includes('/') || fileName.includes('\\') || fileName.includes('..')) {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Invalid filename');
+      return;
+    }
+    const filePath = path.join(ROOT, 'screenshots', fileName);
+    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
+      return;
+    }
+    const stat = fs.statSync(filePath);
+    const contentType = fileName.endsWith('.png') ? 'image/png' : 'application/octet-stream';
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Content-Length': String(stat.size),
+      'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Cache-Control': 'no-cache',
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    fs.createReadStream(filePath).pipe(res);
     return;
   }
 
