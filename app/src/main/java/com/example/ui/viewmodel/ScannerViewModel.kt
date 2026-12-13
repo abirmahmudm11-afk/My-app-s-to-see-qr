@@ -74,10 +74,22 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
   val detectionPulseSeq: StateFlow<Long> = _detectionPulseSeq.asStateFlow()
 
   private var lastProcessedBarcode: String? = null
+  private var lastCameraRawBarcode: String? = null
+  private var suppressedCameraBarcode: String? = null
   private var lastProcessedAtMs: Long = 0L
   private var lastResetAtMs: Long = 0L
+  @Volatile
+  private var isCameraPaused: Boolean = false
   private var activeLookupJob: Job? = null
   private var lookupSeq: Long = 0L
+
+  fun setCameraPaused(paused: Boolean) {
+    isCameraPaused = paused
+  }
+
+  fun onEmptyCameraFrame() {
+    suppressedCameraBarcode = null
+  }
 
   fun processScannedBarcode(
     rawValue: String,
@@ -87,13 +99,22 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
     val clean = rawValue.trim()
     val now = System.currentTimeMillis()
     if (fromCamera) {
+      if (isCameraPaused) return
       if (_uiState.value !is ScannerUiState.Idle) return
-      if ((now - lastResetAtMs) < 550L) return
+      if ((now - lastResetAtMs) < 900L) return
+      if (clean == suppressedCameraBarcode) return
       if (clean == lastProcessedBarcode && (now - lastProcessedAtMs) < 3_000L) {
         return
       }
+    } else {
+      suppressedCameraBarcode = null
     }
     if (_uiState.value is ScannerUiState.LookingUp) return
+    if (fromCamera) {
+      lastCameraRawBarcode = clean
+    } else {
+      lastCameraRawBarcode = null
+    }
 
     when (val qrResolution = BarcodeValidator.classifyQrPayload(clean, format)) {
       is BarcodeValidator.QrPayloadResolution.WebUrl -> {
@@ -383,11 +404,19 @@ class ScannerViewModel(private val container: AppContainer) : ViewModel() {
     }
   }
 
-  fun resetScanner() {
+  fun resetScanner(allowSameCode: Boolean = false) {
     activeLookupJob?.cancel()
     activeLookupJob = null
     lookupSeq++
-    lastResetAtMs = System.currentTimeMillis()
+    if (allowSameCode) {
+      lastResetAtMs = 0L
+      suppressedCameraBarcode = null
+      lastProcessedBarcode = null
+      lastCameraRawBarcode = null
+    } else {
+      lastResetAtMs = System.currentTimeMillis()
+      suppressedCameraBarcode = lastCameraRawBarcode ?: lastProcessedBarcode
+    }
     _uiState.value = ScannerUiState.Idle
   }
 

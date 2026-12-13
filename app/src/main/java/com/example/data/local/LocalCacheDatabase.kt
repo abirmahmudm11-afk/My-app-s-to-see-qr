@@ -11,6 +11,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.example.data.model.AiChatMessage
 import com.example.data.model.CatalogProduct
 import com.example.data.model.ScanRecord
 import kotlinx.coroutines.flow.Flow
@@ -171,14 +172,54 @@ interface ScanHistoryDao {
   suspend fun clearAll()
 }
 
+@Entity(
+  tableName = "ai_chat_messages",
+  indices = [
+    Index(value = ["ownerKey", "createdAtMs"]),
+  ],
+)
+data class AiChatMessageEntity(
+  @PrimaryKey val id: String,
+  val ownerKey: String,
+  val role: String,
+  val text: String,
+  val locationLabel: String?,
+  val createdAtMs: Long,
+) {
+  fun toDomain(): AiChatMessage = AiChatMessage(
+    id = id,
+    userId = if (ownerKey == "guest") "" else ownerKey,
+    role = role,
+    text = text,
+    locationSummary = locationLabel,
+    localTimestampMs = createdAtMs,
+  )
+}
+
+@Dao
+interface AiChatMessageDao {
+  @Query("SELECT * FROM ai_chat_messages WHERE ownerKey = :ownerKey ORDER BY createdAtMs ASC LIMIT 200")
+  fun observeByOwner(ownerKey: String): Flow<List<AiChatMessageEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(message: AiChatMessageEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAll(messages: List<AiChatMessageEntity>)
+
+  @Query("DELETE FROM ai_chat_messages WHERE ownerKey = :ownerKey")
+  suspend fun clearByOwner(ownerKey: String)
+}
+
 @Database(
-  entities = [CachedProductEntity::class, ScanHistoryEntity::class],
-  version = 4,
+  entities = [CachedProductEntity::class, ScanHistoryEntity::class, AiChatMessageEntity::class],
+  version = 5,
   exportSchema = false,
 )
 abstract class LocalCacheDatabase : RoomDatabase() {
   abstract fun cachedProductDao(): CachedProductDao
   abstract fun scanHistoryDao(): ScanHistoryDao
+  abstract fun aiChatMessageDao(): AiChatMessageDao
 
   companion object {
     @Volatile

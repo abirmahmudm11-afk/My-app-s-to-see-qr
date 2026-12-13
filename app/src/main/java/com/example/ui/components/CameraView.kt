@@ -56,6 +56,7 @@ fun CameraView(
   onCameraBound: (Camera) -> Unit = {},
   onZoomRatioChanged: (Float) -> Unit = {},
   onCameraUnavailable: (String) -> Unit = {},
+  onEmptyFrame: () -> Unit = {},
   onBarcodeDetected: (String, SupportedBarcodeFormat) -> Unit,
 ) {
   val context = LocalContext.current
@@ -105,6 +106,7 @@ fun CameraView(
   val pausedState = remember { mutableStateOf(paused) }
   pausedState.value = paused
   val latestOnBarcodeDetected by rememberUpdatedState(onBarcodeDetected)
+  val latestOnEmptyFrame by rememberUpdatedState(onEmptyFrame)
   val latestOnZoomChanged by rememberUpdatedState(onZoomRatioChanged)
   val latestOnCameraBound by rememberUpdatedState(onCameraBound)
   val latestOnCameraUnavailable by rememberUpdatedState(onCameraUnavailable)
@@ -227,6 +229,12 @@ fun CameraView(
                       mainExecutor.execute {
                         if (!isDisposed && !pausedState.value) {
                           latestOnBarcodeDetected(value, fmt)
+                        }
+                      }
+                    } else {
+                      mainExecutor.execute {
+                        if (!isDisposed && !pausedState.value) {
+                          latestOnEmptyFrame()
                         }
                       }
                     }

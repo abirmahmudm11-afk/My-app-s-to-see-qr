@@ -575,6 +575,7 @@ fun AdMobBannerSlot(
   val lifecycleOwner = LocalLifecycleOwner.current
   val isInspection = LocalInspectionMode.current
   val isTestEnv = remember { isRobolectricEnvironment() }
+  val sdkInitialized by AdMobSdkInitializer.isInitialized.collectAsStateWithLifecycle()
   val resolvedUnitId = remember(adUnitId, context) {
     adUnitId?.takeIf { it.isNotBlank() } ?: context.getString(R.string.admob_banner_unit_id)
   }
@@ -583,17 +584,24 @@ fun AdMobBannerSlot(
   }
 
   var adLoaded by remember(resolvedUnitId) { mutableStateOf(false) }
-  var adFailed by remember(resolvedUnitId) { mutableStateOf(false) }
+  var adFailedPermanently by remember(resolvedUnitId) { mutableStateOf(false) }
+  var retryAttempt by remember(resolvedUnitId) { mutableStateOf(0) }
+  var retryTrigger by remember(resolvedUnitId) { mutableStateOf(0) }
+  var lastTransientErrorAtMs by remember(resolvedUnitId) { mutableStateOf(0L) }
 
   // Never request a Banner ad on a Rewarded ad unit ID (prevents ERROR_CODE_INVALID_REQUEST)
   if (
     isInspection ||
     isTestEnv ||
-    adFailed ||
+    adFailedPermanently ||
     resolvedUnitId.isBlank() ||
     (adUnitId == null && resolvedUnitId == rewardedUnitId)
   ) {
     return
+  }
+
+  LaunchedEffect(context) {
+    AdMobSdkInitializer.initialize(context)
   }
 
   BoxWithConstraints(
@@ -613,24 +621,59 @@ fun AdMobBannerSlot(
           adListener = object : AdListener() {
             override fun onAdLoaded() {
               adLoaded = true
-              adFailed = false
+              adFailedPermanently = false
+              retryAttempt = 0
             }
 
             override fun onAdFailedToLoad(error: LoadAdError) {
               adLoaded = false
-              adFailed = true
+              Log.w("AdMobBannerSlot", "Banner failed to load (code=${error.code}): ${error.message}")
+              if (
+                error.code == AdRequest.ERROR_CODE_INVALID_REQUEST ||
+                error.code == AdRequest.ERROR_CODE_APP_ID_MISSING
+              ) {
+                adFailedPermanently = true
+              } else {
+                lastTransientErrorAtMs = System.currentTimeMillis()
+                if (retryAttempt < 3) {
+                  retryAttempt++
+                  retryTrigger++
+                }
+              }
             }
           }
-          loadAd(AdRequest.Builder().build())
         }
       }.getOrNull()
     }
 
     if (adView != null) {
+      LaunchedEffect(adView, sdkInitialized, retryTrigger) {
+        if (adLoaded || adFailedPermanently) return@LaunchedEffect
+        if (!sdkInitialized) {
+          kotlinx.coroutines.delay(2_200L)
+        }
+        if (lastTransientErrorAtMs > 0L && retryAttempt > 0) {
+          val backoffMs = when (retryAttempt) {
+            1 -> 5_000L
+            2 -> 12_000L
+            else -> 24_000L
+          }
+          kotlinx.coroutines.delay(backoffMs)
+        }
+        if (!adLoaded && !adFailedPermanently) {
+          runCatching { adView.loadAd(AdRequest.Builder().build()) }
+        }
+      }
+
       DisposableEffect(lifecycleOwner, adView) {
         val observer = LifecycleEventObserver { _, event ->
           when (event) {
-            Lifecycle.Event.ON_RESUME -> runCatching { adView.resume() }
+            Lifecycle.Event.ON_RESUME -> {
+              runCatching { adView.resume() }
+              if (!adLoaded && !adFailedPermanently && retryAttempt < 3) {
+                retryTrigger++
+              }
+            }
             Lifecycle.Event.ON_PAUSE -> runCatching { adView.pause() }
             else -> Unit
           }

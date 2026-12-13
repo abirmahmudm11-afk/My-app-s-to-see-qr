@@ -39,7 +39,10 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,10 +72,14 @@ import com.example.ui.components.AnimatedButton
 import com.example.ui.components.AnimatedIconButton
 import com.example.ui.components.AnimatedOutlinedButton
 import com.example.ui.components.AnimatedTextButton
+import com.example.ui.components.RobotCompanionAvatar
 import com.example.ui.components.atmosphericBackdrop
 import com.example.ui.navigation.Routes
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.TabularDataStyle
+import com.example.ui.viewmodel.AiAgentUiState
+import com.example.ui.viewmodel.AiInferenceState
+import com.example.ui.viewmodel.RobotMood
 import kotlinx.coroutines.delay
 
 private data class TutorialStepContent(
@@ -91,8 +100,19 @@ fun TutorialScreen(
   onBack: () -> Unit,
   onComplete: () -> Unit,
   onLaunchRoute: (String) -> Unit,
+  aiState: AiAgentUiState = AiAgentUiState(),
+  aiVoiceEnabled: Boolean = true,
+  languageCode: String = "en",
+  onExplainStep: (stepIndex: Int, title: String, summary: String, bullets: List<String>) -> Unit = { _, _, _, _ -> },
+  onStopSpeaking: () -> Unit = {},
+  onOpenAiAgent: () -> Unit = {},
 ) {
   val extended = LocalExtendedColors.current
+  DisposableEffect(Unit) {
+    onDispose {
+      onStopSpeaking()
+    }
+  }
   val steps = remember {
     listOf(
       TutorialStepContent(
@@ -493,6 +513,174 @@ fun TutorialScreen(
                       style = MaterialTheme.typography.bodySmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                  }
+                }
+              }
+
+              // Interactive ScanBot AI Tutor Card
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("tutorial_ai_tutor_card"),
+              ) {
+                val isCurrentStepExplained = aiState.tutorialExplainedStep == currentIndex
+                val isTutorialLoading = isCurrentStepExplained && aiState.tutorialState is AiInferenceState.Loading
+                val tutorialStreaming = if (isCurrentStepExplained) {
+                  (aiState.tutorialState as? AiInferenceState.Streaming)?.text
+                } else {
+                  null
+                }
+                val tutorialSuccess = if (isCurrentStepExplained) {
+                  (aiState.tutorialState as? AiInferenceState.Success)?.text
+                } else {
+                  null
+                }
+                val tutorialError = if (isCurrentStepExplained) {
+                  (aiState.tutorialState as? AiInferenceState.Error)?.message
+                } else {
+                  null
+                }
+                val botMood = when {
+                  aiState.isSpeaking -> RobotMood.SPEAKING
+                  isTutorialLoading || tutorialStreaming != null -> RobotMood.THINKING
+                  tutorialError != null -> RobotMood.ERROR
+                  tutorialSuccess != null -> RobotMood.HAPPY
+                  else -> RobotMood.IDLE
+                }
+
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                  verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    RobotCompanionAvatar(
+                      mood = botMood,
+                      size = 62.dp,
+                      testTagName = "tutorial_robot_avatar",
+                    )
+                    Column(
+                      modifier = Modifier.weight(1f),
+                      verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                      Text(
+                        text = "ScanBot AI Guide",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                      )
+                      Text(
+                        text = if (aiVoiceEnabled) {
+                          "Tap Explain Step to hear & read a smart walkthrough."
+                        } else {
+                          "Tap Explain Step for an instant AI summary."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
+                  }
+
+                  val explanationBody = tutorialStreaming ?: tutorialSuccess
+                  if (isTutorialLoading) {
+                    Row(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tutorial_ai_explanation_box"),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                      Text(
+                        text = "Preparing step explanation in ${if (languageCode.startsWith("bn", ignoreCase = true)) "বাংলা" else "English"}…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
+                  } else if (!explanationBody.isNullOrBlank()) {
+                    Surface(
+                      shape = RoundedCornerShape(10.dp),
+                      color = MaterialTheme.colorScheme.surface,
+                      border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {}
+                        .testTag("tutorial_ai_explanation_box"),
+                    ) {
+                      Text(
+                        text = explanationBody,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(10.dp),
+                      )
+                    }
+                  } else if (!tutorialError.isNullOrBlank()) {
+                    Text(
+                      text = tutorialError,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.error,
+                      modifier = Modifier.testTag("tutorial_ai_explanation_box"),
+                    )
+                  }
+
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    if (aiState.isSpeaking) {
+                      AnimatedOutlinedButton(
+                        onClick = onStopSpeaking,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                          .weight(1f)
+                          .height(48.dp)
+                          .testTag("tutorial_ai_stop_button"),
+                      ) {
+                        Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Stop", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                      }
+                    } else {
+                      AnimatedButton(
+                        onClick = {
+                          autoTourPlaying = false
+                          onExplainStep(currentIndex, step.title, step.summary, step.bullets)
+                        },
+                        enabled = !isTutorialLoading && tutorialStreaming == null,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                          .weight(1f)
+                          .height(48.dp)
+                          .testTag("tutorial_ai_explain_button"),
+                      ) {
+                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Explain Step", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                      }
+                    }
+
+                    AnimatedOutlinedButton(
+                      onClick = {
+                        onStopSpeaking()
+                        onOpenAiAgent()
+                      },
+                      shape = RoundedCornerShape(10.dp),
+                      modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("tutorial_open_ai_agent_button"),
+                    ) {
+                      Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                      Spacer(Modifier.width(6.dp))
+                      Text("Ask ScanBot", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
                   }
                 }
               }

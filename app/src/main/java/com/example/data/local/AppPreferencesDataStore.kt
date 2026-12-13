@@ -17,6 +17,7 @@ class AppPreferencesDataStore(private val context: Context) {
     val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     val TUTORIAL_COMPLETED = booleanPreferencesKey("tutorial_completed")
     val GUEST_MODE = booleanPreferencesKey("guest_mode")
+    val EXPLICITLY_SIGNED_OUT = booleanPreferencesKey("explicitly_signed_out")
     val COUNTRY_CODE = stringPreferencesKey("country_code")
     val LANGUAGE_CODE = stringPreferencesKey("language_code")
     val MARKETING_CONSENT = booleanPreferencesKey("marketing_consent")
@@ -25,9 +26,13 @@ class AppPreferencesDataStore(private val context: Context) {
     val AUTO_REWARDED_AD_ON_SCAN = booleanPreferencesKey("auto_rewarded_ad_on_scan")
     val AUTO_OPEN_QR_URLS = booleanPreferencesKey("auto_open_qr_urls")
     val SCAN_BEEP_ENABLED = booleanPreferencesKey("scan_beep_enabled")
+    val SCANNER_PAUSED = booleanPreferencesKey("scanner_paused")
     val DAILY_REMINDER_ENABLED = booleanPreferencesKey("daily_reminder_enabled")
     val DAILY_REMINDER_HOUR = intPreferencesKey("daily_reminder_hour")
     val DAILY_REMINDER_MINUTE = intPreferencesKey("daily_reminder_minute")
+    val AI_VOICE_ENABLED = booleanPreferencesKey("ai_voice_enabled")
+    val AI_SOUND_EFFECTS_ENABLED = booleanPreferencesKey("ai_sound_effects_enabled")
+    val LIVE_LOCATION_ENABLED = booleanPreferencesKey("live_location_enabled")
   }
 
   val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
@@ -35,6 +40,7 @@ class AppPreferencesDataStore(private val context: Context) {
       onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
       tutorialCompleted = prefs[Keys.TUTORIAL_COMPLETED] ?: false,
       guestMode = prefs[Keys.GUEST_MODE] ?: false,
+      explicitlySignedOut = prefs[Keys.EXPLICITLY_SIGNED_OUT] ?: false,
       countryCode = prefs[Keys.COUNTRY_CODE] ?: "US",
       languageCode = prefs[Keys.LANGUAGE_CODE] ?: "en",
       marketingConsent = prefs[Keys.MARKETING_CONSENT] ?: false,
@@ -43,9 +49,13 @@ class AppPreferencesDataStore(private val context: Context) {
       autoRewardedAdOnScan = prefs[Keys.AUTO_REWARDED_AD_ON_SCAN] ?: false,
       autoOpenQrUrls = prefs[Keys.AUTO_OPEN_QR_URLS] ?: false,
       scanBeepEnabled = prefs[Keys.SCAN_BEEP_ENABLED] ?: true,
+      scannerPaused = prefs[Keys.SCANNER_PAUSED] ?: false,
       dailyReminderEnabled = prefs[Keys.DAILY_REMINDER_ENABLED] ?: false,
       dailyReminderHour = (prefs[Keys.DAILY_REMINDER_HOUR] ?: 19).coerceIn(0, 23),
       dailyReminderMinute = (prefs[Keys.DAILY_REMINDER_MINUTE] ?: 0).coerceIn(0, 59),
+      aiVoiceEnabled = prefs[Keys.AI_VOICE_ENABLED] ?: true,
+      aiSoundEffectsEnabled = prefs[Keys.AI_SOUND_EFFECTS_ENABLED] ?: true,
+      liveLocationEnabled = prefs[Keys.LIVE_LOCATION_ENABLED] ?: false,
     )
   }
 
@@ -59,6 +69,10 @@ class AppPreferencesDataStore(private val context: Context) {
 
   suspend fun setGuestMode(enabled: Boolean) {
     context.dataStore.edit { it[Keys.GUEST_MODE] = enabled }
+  }
+
+  suspend fun setExplicitlySignedOut(signedOut: Boolean) {
+    context.dataStore.edit { it[Keys.EXPLICITLY_SIGNED_OUT] = signedOut }
   }
 
   suspend fun setRegion(countryCode: String, languageCode: String) {
@@ -103,11 +117,27 @@ class AppPreferencesDataStore(private val context: Context) {
     context.dataStore.edit { it[Keys.SCAN_BEEP_ENABLED] = enabled }
   }
 
+  suspend fun setScannerPaused(paused: Boolean) {
+    context.dataStore.edit { it[Keys.SCANNER_PAUSED] = paused }
+  }
+
   suspend fun setDailyReminder(enabled: Boolean, hour: Int, minute: Int) {
     context.dataStore.edit {
       it[Keys.DAILY_REMINDER_ENABLED] = enabled
       it[Keys.DAILY_REMINDER_HOUR] = hour.coerceIn(0, 23)
       it[Keys.DAILY_REMINDER_MINUTE] = minute.coerceIn(0, 59)
     }
+  }
+
+  suspend fun setAiVoiceEnabled(enabled: Boolean) {
+    context.dataStore.edit { it[Keys.AI_VOICE_ENABLED] = enabled }
+  }
+
+  suspend fun setAiSoundEffectsEnabled(enabled: Boolean) {
+    context.dataStore.edit { it[Keys.AI_SOUND_EFFECTS_ENABLED] = enabled }
+  }
+
+  suspend fun setLiveLocationEnabled(enabled: Boolean) {
+    context.dataStore.edit { it[Keys.LIVE_LOCATION_ENABLED] = enabled }
   }
 }

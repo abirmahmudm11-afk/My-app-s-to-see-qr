@@ -2,12 +2,14 @@ package com.example.di
 
 import android.content.Context
 import com.example.R
+import com.example.audio.RobotAudioController
 import com.example.auth.CredentialManagerAuth
 import com.example.data.local.AppPreferencesDataStore
 import com.example.data.local.LocalCacheDatabase
 import com.example.data.remote.OpenFoodFactsApi
 import com.example.data.remote.OpenPricesApi
 import com.example.data.repository.AdminRepository
+import com.example.data.repository.AiAgentRepository
 import com.example.data.repository.EarningsRepository
 import com.example.data.repository.ProductRepository
 import com.example.data.repository.ReceiptAndCampaignRepository
@@ -103,5 +105,11 @@ class AppContainer(context: Context) {
   val referralRepository = ReferralRepository(
     db = firestore,
     auth = auth,
+  )
+  val audioController = RobotAudioController(appContext)
+  val aiAgentRepository = AiAgentRepository(
+    db = firestore,
+    auth = auth,
+    chatDao = localDatabase.aiChatMessageDao(),
   )
 }

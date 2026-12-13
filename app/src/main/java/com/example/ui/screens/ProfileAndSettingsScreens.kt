@@ -53,6 +53,8 @@ import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInBrowser
@@ -63,6 +65,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -104,12 +107,14 @@ import com.example.R
 import com.example.data.model.ScanContext
 import com.example.data.model.ScanRecord
 import com.example.domain.MarketConfig
+import com.example.location.LiveLocationProvider
 import com.example.notifications.DailyReminderScheduler
 import com.example.ui.components.AnimatedButton
 import com.example.ui.components.AnimatedIconButton
 import com.example.ui.components.AnimatedOutlinedButton
 import com.example.ui.components.AnimatedTextButton
 import com.example.ui.components.MotionStaggeredEntrance
+import com.example.ui.components.RobotCompanionAvatar
 import com.example.ui.components.SlidingSegmentedPillBar
 import com.example.ui.components.VerificationLabel
 import com.example.ui.components.atmosphericBackdrop
@@ -120,6 +125,7 @@ import com.example.ui.components.sharedProductBounds
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.TabularDataStyle
 import com.example.ui.viewmodel.MainUiState
+import com.example.ui.viewmodel.RobotMood
 import com.example.workers.BackgroundSyncStatusStore
 import com.example.workers.BackgroundWorkScheduler
 import java.text.SimpleDateFormat
@@ -141,12 +147,16 @@ fun ProfileScreen(
   onOpenTerms: () -> Unit,
   onOpenHelp: () -> Unit,
   onOpenTutorial: () -> Unit = {},
+  onOpenAiAgent: () -> Unit = {},
   onOpenAbout: () -> Unit = {},
   onOpenAdmin: () -> Unit,
   onToggleDarkTheme: (Boolean) -> Unit,
   onToggleReducedMotion: (Boolean) -> Unit,
   onToggleAutoOpenQrUrls: (Boolean) -> Unit = {},
   onToggleScanBeep: (Boolean) -> Unit = {},
+  onToggleAiVoice: (Boolean) -> Unit = {},
+  onToggleAiSoundEffects: (Boolean) -> Unit = {},
+  onToggleLiveLocation: (Boolean) -> Unit = {},
   onToggleDailyReminder: (Boolean, Int, Int) -> Unit = { _, _, _ -> },
   onSendReminderNow: () -> Unit = {},
   onShowMessage: (String) -> Unit = {},
@@ -174,6 +184,19 @@ fun ProfileScreen(
       onToggleDailyReminder(true, reminderHour, reminderMinute)
     } else {
       onShowMessage("Notification permission is needed for daily scan reminders.")
+    }
+  }
+
+  val locationPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestMultiplePermissions(),
+  ) { results ->
+    val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+      results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+    if (granted) {
+      onToggleLiveLocation(true)
+    } else {
+      onToggleLiveLocation(false)
+      onShowMessage("Location permission is needed for nearby travel & scanning suggestions.")
     }
   }
 
@@ -433,6 +456,176 @@ fun ProfileScreen(
               Switch(
                 checked = uiState.preferences.reducedMotionEnabled,
                 onCheckedChange = onToggleReducedMotion,
+              )
+            }
+          }
+        }
+      }
+
+      // Grouped Settings: ScanBot AI Companion, Voice & Live Location
+      item {
+        Surface(
+          shape = RoundedCornerShape(18.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+          modifier = Modifier.testTag("profile_ai_companion_card"),
+        ) {
+          Column {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenAiAgent)
+                .padding(horizontal = 14.dp, vertical = 13.dp)
+                .testTag("profile_ai_agent_row"),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              RobotCompanionAvatar(
+                mood = RobotMood.IDLE,
+                size = 44.dp,
+                testTagName = "profile_robot_avatar",
+              )
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("ScanBot AI Companion", style = MaterialTheme.typography.titleMedium)
+                Text(
+                  text = "Chat with your robot guide & view persistent AI history",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = "Open ScanBot AI",
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp)) {
+                  Icon(
+                    Icons.Rounded.SmartToy,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(8.dp).size(18.dp),
+                  )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text("AI Voice Replies", style = MaterialTheme.typography.titleMedium)
+                  Text(
+                    text = "ScanBot speaks replies and tutorial explanations aloud",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              Switch(
+                checked = uiState.preferences.aiVoiceEnabled,
+                onCheckedChange = onToggleAiVoice,
+                modifier = Modifier.testTag("profile_ai_voice_switch"),
+              )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(8.dp)) {
+                  Icon(
+                    Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(8.dp).size(18.dp),
+                  )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text("Robot Sound Chimes", style = MaterialTheme.typography.titleMedium)
+                  Text(
+                    text = "Play soft musical tones when ScanBot greets or replies",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              Switch(
+                checked = uiState.preferences.aiSoundEffectsEnabled,
+                onCheckedChange = onToggleAiSoundEffects,
+                modifier = Modifier.testTag("profile_ai_fx_switch"),
+              )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp)) {
+                  Icon(
+                    Icons.Rounded.LocationOn,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(8.dp).size(18.dp),
+                  )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text("Live Location Area Tips", style = MaterialTheme.typography.titleMedium)
+                  Text(
+                    text = "Share foreground city/area with ScanBot for travel scan ideas",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              Switch(
+                checked = uiState.preferences.liveLocationEnabled,
+                onCheckedChange = { enable ->
+                  if (enable) {
+                    if (LiveLocationProvider.hasLocationPermission(context)) {
+                      onToggleLiveLocation(true)
+                    } else {
+                      locationPermissionLauncher.launch(
+                        arrayOf(
+                          Manifest.permission.ACCESS_COARSE_LOCATION,
+                          Manifest.permission.ACCESS_FINE_LOCATION,
+                        ),
+                      )
+                    }
+                  } else {
+                    onToggleLiveLocation(false)
+                  }
+                },
+                modifier = Modifier.testTag("profile_live_location_switch"),
               )
             }
           }

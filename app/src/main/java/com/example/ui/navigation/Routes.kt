@@ -24,6 +24,7 @@ object Routes {
   const val TUTORIAL = "tutorial"
   const val ABOUT = "about"
   const val ADMIN_CONSOLE = "admin_console"
+  const val AI_AGENT = "ai_agent"
 
   fun productDetail(barcode: String): String = "product/${android.net.Uri.encode(barcode)}"
 

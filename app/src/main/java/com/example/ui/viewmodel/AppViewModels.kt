@@ -1,7 +1,10 @@
 package com.example.ui.viewmodel
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -523,7 +526,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
       isClaimingReferral = refUi.second,
     )
   }.flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), MainUiState())
+    .stateIn(viewModelScope, SharingStarted.Eagerly, MainUiState())
 
   fun setScanContext(context: ScanContext) {
     activeScanContextFlow.value = context
@@ -599,10 +602,18 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     authErrorFlow.value = null
   }
 
+  private tailrec fun Context.findLifecycleOwner(): LifecycleOwner? = when (this) {
+    is LifecycleOwner -> this
+    is ContextWrapper -> baseContext.findLifecycleOwner()
+    else -> null
+  }
+
   fun attemptAutoSignIn(activityContext: Context) {
     if (hasAttemptedAutoSignIn || isSigningInFlow.value || container.auth.currentUser != null) return
     val prefs = currentPrefs
-    if (!prefs.onboardingCompleted || prefs.guestMode) return
+    if (!prefs.onboardingCompleted || prefs.guestMode || prefs.explicitlySignedOut) return
+    val owner = activityContext.findLifecycleOwner()
+    if (owner != null && !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
     hasAttemptedAutoSignIn = true
     autoSignInJob?.cancel()
     val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -665,6 +676,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     authUserFlow.value = user
     container.preferencesDataStore.setOnboardingCompleted(true)
     container.preferencesDataStore.setGuestMode(false)
+    container.preferencesDataStore.setExplicitlySignedOut(false)
     feedbackMessageFlow.value = message
     scheduleUserSync(user)
   }
@@ -672,7 +684,7 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
   fun signOut(context: Context) {
     autoSignInJob?.cancel()
     autoSignInJob = null
-    hasAttemptedAutoSignIn = false
+    hasAttemptedAutoSignIn = true
     signInJob?.cancel()
     signInJob = null
     syncUserJob?.cancel()
@@ -682,9 +694,10 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
     authErrorFlow.value = null
     cloudSyncErrorFlow.value = null
     viewModelScope.launch {
-      container.credentialAuth.signOut(context)
+      container.preferencesDataStore.setExplicitlySignedOut(true)
       container.preferencesDataStore.setGuestMode(false)
       feedbackMessageFlow.value = "Signed out of Scan2Money."
+      container.credentialAuth.signOut(context)
     }
   }
 
@@ -753,6 +766,33 @@ class MainAppViewModel(private val container: AppContainer) : ViewModel() {
   fun setScanBeepEnabled(enabled: Boolean) {
     viewModelScope.launch {
       container.preferencesDataStore.setScanBeepEnabled(enabled)
+    }
+  }
+
+  fun setScannerPaused(paused: Boolean) {
+    viewModelScope.launch {
+      container.preferencesDataStore.setScannerPaused(paused)
+    }
+  }
+
+  fun setAiVoiceEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      container.preferencesDataStore.setAiVoiceEnabled(enabled)
+      if (!enabled) {
+        container.audioController.stopSpeaking()
+      }
+    }
+  }
+
+  fun setAiSoundEffectsEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      container.preferencesDataStore.setAiSoundEffectsEnabled(enabled)
+    }
+  }
+
+  fun setLiveLocationEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      container.preferencesDataStore.setLiveLocationEnabled(enabled)
     }
   }
 

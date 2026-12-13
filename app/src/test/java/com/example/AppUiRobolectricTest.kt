@@ -54,6 +54,7 @@ import com.example.ui.viewmodel.ProductDetailViewModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -1974,5 +1975,346 @@ class AppUiRobolectricTest {
     composeTestRule.onNodeWithTag("referral_claim_button").performClick()
     composeTestRule.waitForIdle()
     assertEquals("S2M-FF9911", claimedCode)
+  }
+
+  @Test
+  fun allOnOffPreferencesAndScannerPausePersistAcrossAppRestarts() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val store = container.preferencesDataStore
+
+    val futureWrite = java.util.concurrent.CompletableFuture.supplyAsync {
+      runBlocking {
+        store.setScannerPaused(true)
+        store.setExplicitlySignedOut(true)
+        store.setScanBeepEnabled(false)
+        store.setAutoOpenQrUrls(true)
+        store.setAutoRewardedAdOnScan(true)
+        store.setDarkTheme(true)
+        store.setReducedMotion(true)
+        store.setMarketingConsent(true)
+        store.setDailyReminder(enabled = true, hour = 8, minute = 30)
+        // Simulate fresh DataStore reader after app restart
+        com.example.data.local.AppPreferencesDataStore(context).preferencesFlow.first()
+      }
+    }
+    val deadline = System.currentTimeMillis() + 15_000L
+    while (!futureWrite.isDone && System.currentTimeMillis() < deadline) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      Thread.sleep(25L)
+    }
+    val afterRestart = futureWrite.get(2L, java.util.concurrent.TimeUnit.SECONDS)
+    assertTrue(afterRestart.scannerPaused)
+    assertTrue(afterRestart.explicitlySignedOut)
+    assertFalse(afterRestart.scanBeepEnabled)
+    assertTrue(afterRestart.autoOpenQrUrls)
+    assertTrue(afterRestart.autoRewardedAdOnScan)
+    assertTrue(afterRestart.darkThemeEnabled)
+    assertTrue(afterRestart.reducedMotionEnabled)
+    assertTrue(afterRestart.marketingConsent)
+    assertTrue(afterRestart.dailyReminderEnabled)
+    assertEquals(8, afterRestart.dailyReminderHour)
+    assertEquals(30, afterRestart.dailyReminderMinute)
+  }
+
+  @Test
+  fun signOutPersistsExplicitlySignedOutAndScanScreenPreservesInitialPausedState() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val vm = com.example.ui.viewmodel.MainAppViewModel(container)
+    val scannerViewModel = ScannerViewModel(container)
+
+    vm.signOut(context)
+    val future = java.util.concurrent.CompletableFuture.supplyAsync {
+      runBlocking {
+        kotlinx.coroutines.withTimeout(15_000L) {
+          container.preferencesDataStore.preferencesFlow.first {
+            it.explicitlySignedOut && !it.guestMode
+          }
+        }
+      }
+    }
+    val deadline = System.currentTimeMillis() + 15_000L
+    while (!future.isDone && System.currentTimeMillis() < deadline) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      Thread.sleep(25L)
+    }
+    val prefsAfterSignOut = future.get(2L, java.util.concurrent.TimeUnit.SECONDS)
+    assertTrue(prefsAfterSignOut.explicitlySignedOut)
+    assertFalse(prefsAfterSignOut.guestMode)
+
+    // Verify ScanScreen honors persisted scannerPaused = true and notifies callback on toggle
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.CAMERA)
+    var toggledPauseValue: Boolean? = null
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        ScanScreen(
+          scannerViewModel = scannerViewModel,
+          scanContext = null,
+          reducedMotion = true,
+          scannerPaused = true,
+          onToggleScannerPaused = { toggledPauseValue = it },
+          onClearScanContext = {},
+          onOpenProductDetail = {},
+          onOpenHistory = {},
+          onOpenRewardsOrPromo = {},
+          onWatchRewardedAdForScan = { _, _ -> },
+          onShowMessage = {},
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("scanner_live_status_pill")
+      .assertTextContains("Paused · Tap to Resume")
+      .performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(false, toggledPauseValue)
+  }
+
+  @Test
+  fun scannerViewModelPreventsInfiniteSameBarcodeRescanLoopWhenPausedOrDismissed() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val vm = ScannerViewModel(container)
+
+    // Camera pause blocks detections cleanly
+    vm.setCameraPaused(true)
+    vm.processScannedBarcode(
+      rawValue = "PROMO:LOOP1",
+      format = com.example.domain.SupportedBarcodeFormat.QR_CODE,
+      fromCamera = true,
+    )
+    assertEquals(com.example.ui.viewmodel.ScannerUiState.Idle, vm.uiState.value)
+
+    // Unpause -> processes scan normally
+    vm.setCameraPaused(false)
+    vm.processScannedBarcode(
+      rawValue = "PROMO:LOOP1",
+      format = com.example.domain.SupportedBarcodeFormat.QR_CODE,
+      fromCamera = true,
+    )
+    assertTrue(vm.uiState.value is com.example.ui.viewmodel.ScannerUiState.QrPromoDetected)
+
+    // Normal dismiss (allowSameCode = false) suppresses infinite loop on same barcode in viewfinder
+    vm.resetScanner(allowSameCode = false)
+    assertEquals(com.example.ui.viewmodel.ScannerUiState.Idle, vm.uiState.value)
+    vm.processScannedBarcode(
+      rawValue = "PROMO:LOOP1",
+      format = com.example.domain.SupportedBarcodeFormat.QR_CODE,
+      fromCamera = true,
+    )
+    assertEquals(com.example.ui.viewmodel.ScannerUiState.Idle, vm.uiState.value)
+
+    // Moving camera away (empty frame) allows scanning that barcode again
+    vm.onEmptyCameraFrame()
+    vm.resetScanner(allowSameCode = true)
+    vm.processScannedBarcode(
+      rawValue = "PROMO:LOOP1",
+      format = com.example.domain.SupportedBarcodeFormat.QR_CODE,
+      fromCamera = true,
+    )
+    assertTrue(vm.uiState.value is com.example.ui.viewmodel.ScannerUiState.QrPromoDetected)
+  }
+
+  @Test
+  fun aiCompanionPreferencesAndChatHistoryPersistOfflineAcrossRestarts() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val store = container.preferencesDataStore
+
+    val futureWrite = java.util.concurrent.CompletableFuture.supplyAsync {
+      runBlocking {
+        store.setAiVoiceEnabled(false)
+        store.setAiSoundEffectsEnabled(false)
+        store.setLiveLocationEnabled(true)
+
+        container.localDatabase.aiChatMessageDao().insert(
+          com.example.data.local.AiChatMessageEntity(
+            id = "msg_test_1",
+            ownerKey = "guest",
+            role = "user",
+            text = "What should I scan at the grocery store?",
+            locationLabel = "Dhaka, BD",
+            createdAtMs = 1_700_000_000_000L,
+          ),
+        )
+        container.localDatabase.aiChatMessageDao().insert(
+          com.example.data.local.AiChatMessageEntity(
+            id = "msg_test_2",
+            ownerKey = "guest",
+            role = "model",
+            text = "Try EAN-13 snacks and drinks for instant nutrition comparison!",
+            locationLabel = "Dhaka, BD",
+            createdAtMs = 1_700_000_005_000L,
+          ),
+        )
+
+        val reloadedPrefs = com.example.data.local.AppPreferencesDataStore(context).preferencesFlow.first()
+        val savedMsgs = container.localDatabase.aiChatMessageDao().observeByOwner("guest").first()
+        Pair(reloadedPrefs, savedMsgs)
+      }
+    }
+    val deadline = System.currentTimeMillis() + 15_000L
+    while (!futureWrite.isDone && System.currentTimeMillis() < deadline) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      Thread.sleep(25L)
+    }
+    val resultPair = futureWrite.get(2L, java.util.concurrent.TimeUnit.SECONDS)
+    val afterRestart = resultPair.first
+    val savedMsgs = resultPair.second
+    assertFalse(afterRestart.aiVoiceEnabled)
+    assertFalse(afterRestart.aiSoundEffectsEnabled)
+    assertTrue(afterRestart.liveLocationEnabled)
+    assertEquals(2, savedMsgs.size)
+    assertEquals("What should I scan at the grocery store?", savedMsgs[0].text)
+    assertEquals("model", savedMsgs[1].role)
+  }
+
+  @Test
+  fun aiAgentScreenAndRobotCompanionRenderControlsCleanly() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = AppContainer(context)
+    val aiVm = com.example.ui.viewmodel.AiAgentViewModel(container)
+    var voiceToggled: Boolean? = null
+    var fxToggled: Boolean? = null
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        com.example.ui.screens.AiAgentScreen(
+          mainUiState = MainUiState(
+            preferences = com.example.data.model.AppPreferences(
+              aiVoiceEnabled = true,
+              aiSoundEffectsEnabled = true,
+              liveLocationEnabled = false,
+            ),
+          ),
+          aiAgentViewModel = aiVm,
+          onToggleAiVoice = { voiceToggled = it },
+          onToggleAiSoundEffects = { fxToggled = it },
+          onToggleLiveLocation = {},
+          onShowMessage = {},
+          onBack = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("ai_agent_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("robot_companion_avatar").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("ai_voice_toggle_chip").performClick()
+    composeTestRule.onNodeWithTag("ai_fx_toggle_chip").performClick()
+    composeTestRule.onNodeWithTag("ai_location_toggle_chip").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("ai_chat_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("ai_empty_welcome_card").assertIsDisplayed()
+
+    composeTestRule.waitForIdle()
+    assertEquals(false, voiceToggled)
+    assertEquals(false, fxToggled)
+  }
+
+  @Test
+  fun tutorialScreenRendersScanBotTutorAndTriggersCallbacks() {
+    var explainedStep = -1
+    var openedAgent = false
+    var stopped = false
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = true, reducedMotion = true) {
+        com.example.ui.screens.TutorialScreen(
+          reducedMotion = true,
+          onBack = {},
+          onComplete = {},
+          onLaunchRoute = {},
+          aiState = com.example.ui.viewmodel.AiAgentUiState(
+            tutorialExplainedStep = 0,
+            tutorialState = com.example.ui.viewmodel.AiInferenceState.Success(
+              "Hold the barcode 15 cm away inside the blue frame.",
+            ),
+          ),
+          onExplainStep = { idx, _, _, _ -> explainedStep = idx },
+          onStopSpeaking = { stopped = true },
+          onOpenAiAgent = { openedAgent = true },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("tutorial_ai_tutor_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("tutorial_robot_avatar").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("tutorial_ai_explanation_box")
+      .performScrollTo()
+      .assertTextContains("Hold the barcode 15 cm away inside the blue frame.")
+
+    composeTestRule.onNodeWithTag("tutorial_ai_explain_button").performScrollTo().performClick()
+    assertEquals(0, explainedStep)
+
+    composeTestRule.onNodeWithTag("tutorial_open_ai_agent_button").performScrollTo().performClick()
+    assertTrue(stopped)
+    assertTrue(openedAgent)
+  }
+
+  @Test
+  fun homeAndProfileExposeAiCompanionEntryPointsAndToggles() {
+    val screenState = androidx.compose.runtime.mutableIntStateOf(0)
+    var openedFromHome = false
+    var openedFromProfile = false
+    var toggledVoice: Boolean? = null
+
+    composeTestRule.setContent {
+      Scan2MoneyTheme(darkTheme = false, reducedMotion = true) {
+        if (screenState.intValue == 0) {
+          com.example.ui.screens.HomeScreen(
+            uiState = MainUiState(),
+            onOpenScan = {},
+            onRescan = {},
+            onOpenDiscover = {},
+            onOpenRewards = {},
+            onOpenReceiptSubmit = {},
+            onOpenProduct = {},
+            onOpenNotifications = {},
+            onOpenScanHistory = {},
+            onOpenAdmin = {},
+            onSignInRequested = {},
+            onOpenAiAgent = { openedFromHome = true },
+          )
+        } else {
+          com.example.ui.screens.ProfileScreen(
+            uiState = MainUiState(),
+            onOpenScanHistory = {},
+            onOpenNotifications = {},
+            onOpenCountryLanguage = {},
+            onOpenPrivacy = {},
+            onOpenTerms = {},
+            onOpenHelp = {},
+            onOpenAiAgent = { openedFromProfile = true },
+            onOpenAdmin = {},
+            onToggleDarkTheme = {},
+            onToggleReducedMotion = {},
+            onToggleAiVoice = { toggledVoice = it },
+            onSignIn = {},
+            onSignOut = {},
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_ai_agent_button").assertIsDisplayed().performClick()
+    assertTrue(openedFromHome)
+    composeTestRule.onNode(hasScrollToNodeAction())
+      .performScrollToNode(hasTestTag("home_ai_companion_card"))
+    composeTestRule.onNodeWithTag("home_ai_companion_card").assertIsDisplayed()
+
+    composeTestRule.runOnUiThread { screenState.intValue = 1 }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNode(hasScrollToNodeAction())
+      .performScrollToNode(hasTestTag("profile_ai_companion_card"))
+    composeTestRule.onNodeWithTag("profile_ai_agent_row").performScrollTo().performClick()
+    assertTrue(openedFromProfile)
+    composeTestRule.onNodeWithTag("profile_ai_voice_switch").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("profile_ai_fx_switch").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("profile_live_location_switch").performScrollTo().assertIsDisplayed()
+    assertEquals(false, toggledVoice)
   }
 }

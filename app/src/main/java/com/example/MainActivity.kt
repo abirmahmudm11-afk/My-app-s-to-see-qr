@@ -80,6 +80,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -96,6 +97,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -105,6 +109,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.auth.configureAppCheck
 import com.example.di.AppContainer
 import com.example.domain.BarcodeValidator
 import com.example.domain.SupportedBarcodeFormat
@@ -114,6 +119,7 @@ import com.example.ui.components.rememberRewardedAdController
 import com.example.ui.navigation.Routes
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AdminConsoleScreen
+import com.example.ui.screens.AiAgentScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CountryLanguageScreen
 import com.example.ui.screens.DiscoverScreen
@@ -138,6 +144,7 @@ import com.example.ui.theme.LocalAnimatedVisibilityScope
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.LocalSharedTransitionScope
 import com.example.ui.theme.Scan2MoneyTheme
+import com.example.ui.viewmodel.AiAgentViewModel
 import com.example.ui.viewmodel.MainAppViewModel
 import com.example.ui.viewmodel.ProductDetailViewModel
 import com.example.ui.viewmodel.ScannerViewModel
@@ -150,6 +157,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    configureAppCheck(this, intent)
     enableEdgeToEdge()
     AdMobSdkInitializer.initialize(applicationContext)
     BackgroundWorkScheduler.schedulePeriodicSync(applicationContext)
@@ -176,13 +184,33 @@ private enum class RootStage {
 @Composable
 private fun Scan2MoneyRoot(container: AppContainer) {
   val activityContext = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val mainViewModel: MainAppViewModel = viewModel(factory = MainAppViewModel.factory(container))
   val scannerViewModel: ScannerViewModel = viewModel(factory = ScannerViewModel.factory(container))
   val productDetailViewModel: ProductDetailViewModel = viewModel(factory = ProductDetailViewModel.factory(container))
+  val aiAgentViewModel: AiAgentViewModel = viewModel(factory = AiAgentViewModel.factory(container))
 
   val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
+  val aiAgentUiState by aiAgentViewModel.uiState.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
   var forceAuthModal by remember { mutableStateOf(false) }
+  var isLifecycleResumed by remember {
+    mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+  }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_RESUME -> isLifecycleResumed = true
+        Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> isLifecycleResumed = false
+        else -> Unit
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+    }
+  }
 
   val rewardedAdController = rememberRewardedAdController()
   val rewardedAdLoadState by rewardedAdController.loadState.collectAsStateWithLifecycle()
@@ -216,11 +244,21 @@ private fun Scan2MoneyRoot(container: AppContainer) {
   }
 
   LaunchedEffect(
+    isLifecycleResumed,
     uiState.preferencesLoaded,
     uiState.preferences.onboardingCompleted,
     uiState.preferences.guestMode,
+    uiState.preferences.explicitlySignedOut,
+    uiState.firebaseUser,
   ) {
-    if (uiState.preferencesLoaded && uiState.preferences.onboardingCompleted && !uiState.preferences.guestMode) {
+    if (
+      isLifecycleResumed &&
+      uiState.preferencesLoaded &&
+      uiState.preferences.onboardingCompleted &&
+      !uiState.preferences.guestMode &&
+      !uiState.preferences.explicitlySignedOut &&
+      uiState.firebaseUser == null
+    ) {
       mainViewModel.attemptAutoSignIn(activityContext)
     }
   }
@@ -231,12 +269,16 @@ private fun Scan2MoneyRoot(container: AppContainer) {
     uiState.preferences.dailyReminderHour,
     uiState.preferences.dailyReminderMinute,
   ) {
-    if (uiState.preferencesLoaded && uiState.preferences.dailyReminderEnabled) {
-      DailyReminderScheduler.scheduleDailyReminder(
-        context = activityContext,
-        hour = uiState.preferences.dailyReminderHour,
-        minute = uiState.preferences.dailyReminderMinute,
-      )
+    if (uiState.preferencesLoaded) {
+      if (uiState.preferences.dailyReminderEnabled) {
+        DailyReminderScheduler.scheduleDailyReminder(
+          context = activityContext,
+          hour = uiState.preferences.dailyReminderHour,
+          minute = uiState.preferences.dailyReminderMinute,
+        )
+      } else {
+        DailyReminderScheduler.cancelDailyReminder(activityContext)
+      }
     }
   }
 
@@ -530,6 +572,7 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                               onSignInRequested = { forceAuthModal = true },
                               onOpenTutorial = { navController.navigate(Routes.TUTORIAL) },
                               onDismissTutorial = { mainViewModel.setTutorialCompleted(true) },
+                              onOpenAiAgent = { navController.navigate(Routes.AI_AGENT) },
                               adLoadState = rewardedAdLoadState,
                               onSearchCatalog = { query ->
                                 mainViewModel.searchCatalog(query)
@@ -565,10 +608,12 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                             autoRewardedAdOnScan = uiState.preferences.autoRewardedAdOnScan,
                             autoOpenQrUrls = uiState.preferences.autoOpenQrUrls,
                             scanBeepEnabled = uiState.preferences.scanBeepEnabled,
+                            scannerPaused = uiState.preferences.scannerPaused,
                             isSignedIn = uiState.firebaseUser != null,
                             onToggleAutoRewardedAd = { enabled -> mainViewModel.setAutoRewardedAdOnScan(enabled) },
                             onToggleAutoOpenQrUrls = { enabled -> mainViewModel.setAutoOpenQrUrls(enabled) },
                             onToggleScanBeep = { enabled -> mainViewModel.setScanBeepEnabled(enabled) },
+                            onToggleScannerPaused = { paused -> mainViewModel.setScannerPaused(paused) },
                             onClearScanContext = { mainViewModel.clearScanContext() },
                             onOpenProductDetail = { barcode -> navController.navigate(Routes.productDetail(barcode)) },
                             onOpenHistory = { navigateTopLevel(Routes.SCAN_HISTORY) },
@@ -638,12 +683,16 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                             onOpenTerms = { navController.navigate(Routes.TERMS_RULES) },
                             onOpenHelp = { navController.navigate(Routes.HELP_SUPPORT) },
                             onOpenTutorial = { navController.navigate(Routes.TUTORIAL) },
+                            onOpenAiAgent = { navController.navigate(Routes.AI_AGENT) },
                             onOpenAbout = { navController.navigate(Routes.ABOUT) },
                             onOpenAdmin = { navController.navigate(Routes.ADMIN_CONSOLE) },
                             onToggleDarkTheme = { mainViewModel.setDarkTheme(it) },
                             onToggleReducedMotion = { mainViewModel.setReducedMotion(it) },
                             onToggleAutoOpenQrUrls = { mainViewModel.setAutoOpenQrUrls(it) },
                             onToggleScanBeep = { mainViewModel.setScanBeepEnabled(it) },
+                            onToggleAiVoice = { mainViewModel.setAiVoiceEnabled(it) },
+                            onToggleAiSoundEffects = { mainViewModel.setAiSoundEffectsEnabled(it) },
+                            onToggleLiveLocation = { mainViewModel.setLiveLocationEnabled(it) },
                             onToggleDailyReminder = { enabled, hour, minute ->
                               mainViewModel.setDailyReminder(activityContext, enabled, hour, minute)
                             },
@@ -846,6 +895,34 @@ private fun Scan2MoneyRoot(container: AppContainer) {
                                 navController.navigate(target)
                               }
                             },
+                            aiState = aiAgentUiState,
+                            aiVoiceEnabled = uiState.preferences.aiVoiceEnabled,
+                            languageCode = uiState.preferences.languageCode,
+                            onExplainStep = { idx, title, summary, bullets ->
+                              aiAgentViewModel.explainTutorialStep(
+                                stepIndex = idx,
+                                title = title,
+                                summary = summary,
+                                bullets = bullets,
+                                languageCode = uiState.preferences.languageCode,
+                                voiceEnabled = uiState.preferences.aiVoiceEnabled,
+                                soundFxEnabled = uiState.preferences.aiSoundEffectsEnabled,
+                              )
+                            },
+                            onStopSpeaking = { aiAgentViewModel.stopSpeaking() },
+                            onOpenAiAgent = { navController.navigate(Routes.AI_AGENT) },
+                          )
+                        }
+
+                        composable(Routes.AI_AGENT) {
+                          AiAgentScreen(
+                            mainUiState = uiState,
+                            aiAgentViewModel = aiAgentViewModel,
+                            onToggleAiVoice = { mainViewModel.setAiVoiceEnabled(it) },
+                            onToggleAiSoundEffects = { mainViewModel.setAiSoundEffectsEnabled(it) },
+                            onToggleLiveLocation = { mainViewModel.setLiveLocationEnabled(it) },
+                            onShowMessage = { msg -> mainViewModel.showFeedback(msg) },
+                            onBack = { navController.popBackStack() },
                           )
                         }
 

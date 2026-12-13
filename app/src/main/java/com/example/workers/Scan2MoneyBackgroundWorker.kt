@@ -137,12 +137,16 @@ class BackgroundSyncWorker(
         container.preferencesDataStore.preferencesFlow.first()
       }
 
-      if (prefs != null && prefs.dailyReminderEnabled) {
-        DailyReminderScheduler.scheduleDailyReminder(
-          context = applicationContext,
-          hour = prefs.dailyReminderHour,
-          minute = prefs.dailyReminderMinute,
-        )
+      if (prefs != null) {
+        if (prefs.dailyReminderEnabled) {
+          DailyReminderScheduler.scheduleDailyReminder(
+            context = applicationContext,
+            hour = prefs.dailyReminderHour,
+            minute = prefs.dailyReminderMinute,
+          )
+        } else {
+          DailyReminderScheduler.cancelDailyReminder(applicationContext)
+        }
       }
 
       withTimeoutOrNull(18_000L) {
@@ -269,12 +273,16 @@ class ReminderBootReceiver : BroadcastReceiver() {
         val prefs = withTimeoutOrNull(4_000L) {
           AppContainer(appCtx).preferencesDataStore.preferencesFlow.first()
         }
-        if (prefs != null && prefs.dailyReminderEnabled) {
-          DailyReminderScheduler.scheduleDailyReminder(
-            context = appCtx,
-            hour = prefs.dailyReminderHour,
-            minute = prefs.dailyReminderMinute,
-          )
+        if (prefs != null) {
+          if (prefs.dailyReminderEnabled) {
+            DailyReminderScheduler.scheduleDailyReminder(
+              context = appCtx,
+              hour = prefs.dailyReminderHour,
+              minute = prefs.dailyReminderMinute,
+            )
+          } else {
+            DailyReminderScheduler.cancelDailyReminder(appCtx)
+          }
         }
       } finally {
         pendingResult.finish()

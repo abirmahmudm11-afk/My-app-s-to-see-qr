@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
@@ -64,7 +66,7 @@ class CredentialManagerAuth(private val auth: FirebaseAuth) {
       val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
       val firebaseCred = GoogleAuthProvider.getCredential(googleIdTokenCredential.idToken, null)
       val authResult = try {
-        withTimeout(15_000L) {
+        withTimeout(25_000L) {
           auth.signInWithCredential(firebaseCred).await()
         }
       } catch (_: TimeoutCancellationException) {
@@ -187,8 +189,10 @@ class CredentialManagerAuth(private val auth: FirebaseAuth) {
       val availability = GoogleApiAvailability.getInstance()
       if (playStatus != ConnectionResult.SUCCESS && availability.isUserResolvableError(playStatus)) {
         withContext(Dispatchers.Main) {
-          runCatching {
-            availability.getErrorDialog(activity, playStatus, 9001)?.show()
+          if (!activity.isFinishing && !activity.isDestroyed) {
+            runCatching {
+              availability.getErrorDialog(activity, playStatus, 9001)?.show()
+            }
           }
         }
       }
@@ -256,6 +260,9 @@ class CredentialManagerAuth(private val auth: FirebaseAuth) {
     if (auth.currentUser != null) return auth.currentUser
     val activity = activityContext.unwrapActivity() ?: return null
     if (activity.isFinishing || activity.isDestroyed) return null
+    if (activity is LifecycleOwner && !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+      return null
+    }
     val playStatus = withContext(Dispatchers.Default) { checkPlayServicesStatus(activity) }
     if (isPlayServicesBlocked(playStatus)) return null
     return try {
@@ -272,7 +279,7 @@ class CredentialManagerAuth(private val auth: FirebaseAuth) {
         .addCredentialOption(googleIdOption)
         .build()
 
-      val result = withTimeoutOrNull(2_500L) {
+      val result = withTimeoutOrNull(8_000L) {
         credentialManager.getCredential(activity, request)
       } ?: return null
       authenticateWithCredential(result.credential).getOrNull()

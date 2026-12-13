@@ -294,6 +294,14 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    function isValidAiChatMessage(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.role in ['user', 'model'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 4000 &&
+             (!('locationSummary' in data) || (data.locationSummary is string && data.locationSummary.size() <= 160)) &&
+             data.timestamp is timestamp && data.timestamp <= request.time;
+    }
+
     // --- Collection Rules ---
 
     // 1. User Profiles & User-Scoped Subcollections
@@ -574,6 +582,23 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['read']);
 
         allow delete: if isValidId(userId) && isValidId(notificationId) && isOwner(userId);
+      }
+
+      // AI Companion Chat History
+      match /ai_chat_messages/{messageId} {
+        allow get: if isValidId(userId) && isValidId(messageId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) &&
+                         isValidId(messageId) &&
+                         isOwner(userId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'role', 'text', 'timestamp']) &&
+                         incoming().keys().hasOnly(['userId', 'role', 'text', 'locationSummary', 'timestamp']) &&
+                         isValidAiChatMessage(incoming());
+
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(messageId) && isOwner(userId);
       }
     }
 

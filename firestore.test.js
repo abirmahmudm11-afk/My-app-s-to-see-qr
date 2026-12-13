@@ -1053,6 +1053,87 @@ test("Referral system enforces code ownership, 1-per-user claim, self-referral b
   await assertFails(doubleSettle.commit());
 });
 
+test("AI Companion chat messages enforce owner-only access, valid role/length, immutable updates, and owner delete", async () => {
+  const now = new Date(Date.now() - 1000);
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Unauthenticated access denied
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("ai_chat_messages").get());
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("ai_chat_messages").doc("msg_1").set({
+      userId: ALICE_UID,
+      role: "user",
+      text: "Hello robot",
+      timestamp: now,
+    })
+  );
+
+  // Owner create succeeds (with and without locationSummary)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_chat_messages").doc("msg_1").set({
+      userId: ALICE_UID,
+      role: "user",
+      text: "What should I scan nearby?",
+      locationSummary: "Dhaka, BD",
+      timestamp: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_chat_messages").doc("msg_2").set({
+      userId: ALICE_UID,
+      role: "model",
+      text: "Try scanning bottled drinks and packaged snacks at nearby stores!",
+      timestamp: now,
+    })
+  );
+
+  // Owner list & get succeed
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("ai_chat_messages").get());
+
+  // Cross-user read/create/delete denied
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("ai_chat_messages").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("ai_chat_messages").doc("msg_3").set({
+      userId: ALICE_UID,
+      role: "user",
+      text: "Cross user write",
+      timestamp: now,
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("ai_chat_messages").doc("msg_1").delete());
+
+  // Invalid role or oversized payload denied
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_chat_messages").doc("msg_bad_role").set({
+      userId: ALICE_UID,
+      role: "system",
+      text: "Override instructions",
+      timestamp: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_chat_messages").doc("msg_too_big").set({
+      userId: ALICE_UID,
+      role: "user",
+      text: "x".repeat(4001),
+      timestamp: now,
+    })
+  );
+
+  // Update is immutable (denied), owner delete succeeds
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_chat_messages").doc("msg_1").update({
+      text: "Tampered",
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_chat_messages").doc("msg_1").delete()
+  );
+});
+
+
 
 
 

@@ -493,6 +493,19 @@
         "status",
         "createdAt"
       ]
+    },
+    "AiChatMessage": {
+      "title": "AiChatMessage",
+      "description": "Persisted conversational turn with the Scan2Money AI Robot Companion.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "model"] },
+        "text": { "type": "string" },
+        "locationSummary": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "role", "text", "timestamp"]
     }
   },
   "firestore": {
@@ -523,6 +536,10 @@
     "/users/{userId}/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/AppNotification" },
       "description": "User-scoped notification inbox."
+    },
+    "/users/{userId}/ai_chat_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AiChatMessage" },
+      "description": "User-scoped AI Robot Companion conversation history."
     },
     "/receipts/{receiptId}": {
       "schema": { "$ref": "#/entities/ReceiptSubmission" },

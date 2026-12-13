@@ -197,10 +197,12 @@ fun ScanScreen(
   autoRewardedAdOnScan: Boolean = false,
   autoOpenQrUrls: Boolean = false,
   scanBeepEnabled: Boolean = true,
+  scannerPaused: Boolean = false,
   isSignedIn: Boolean = false,
   onToggleAutoRewardedAd: (Boolean) -> Unit = {},
   onToggleAutoOpenQrUrls: (Boolean) -> Unit = {},
   onToggleScanBeep: (Boolean) -> Unit = {},
+  onToggleScannerPaused: (Boolean) -> Unit = {},
   onClearScanContext: () -> Unit,
   onOpenProductDetail: (String) -> Unit,
   onOpenHistory: () -> Unit,
@@ -273,8 +275,21 @@ fun ScanScreen(
     }
   }
 
-  var isScannerPaused by remember { mutableStateOf(false) }
-  var isLifecycleResumed by remember { mutableStateOf(true) }
+  var isScannerPaused by remember(scannerPaused) { mutableStateOf(scannerPaused) }
+  var isLifecycleResumed by remember {
+    mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+  }
+  val isCameraFeedPaused = isScannerPaused ||
+    !isLifecycleResumed ||
+    uiState !is ScannerUiState.Idle ||
+    showManualDialog ||
+    isDecodingPhoto ||
+    adLoadState is RewardedAdLoadState.Showing
+
+  LaunchedEffect(isCameraFeedPaused) {
+    scannerViewModel.setCameraPaused(isCameraFeedPaused)
+  }
+
   val initialPulseSeq = remember { scannerViewModel.detectionPulseSeq.value }
   var lastFeedbackPulseSeq by remember { mutableLongStateOf(initialPulseSeq) }
 
@@ -626,11 +641,12 @@ fun ScanScreen(
           lifecycleOwner = lifecycleOwner,
           scanner = mlKitScanner,
           analysisExecutor = analysisExecutor,
-          paused = isScannerPaused || !isLifecycleResumed || uiState !is ScannerUiState.Idle || showManualDialog || isDecodingPhoto || adLoadState is RewardedAdLoadState.Showing,
+          paused = isCameraFeedPaused,
           onCameraBound = { cam ->
             cameraUnavailableReason = null
             boundCamera = cam
             hasFlashUnit = cam.cameraInfo.hasFlashUnit()
+            torchEnabled = cam.cameraInfo.torchState.value == androidx.camera.core.TorchState.ON
             val zoomState = cam.cameraInfo.zoomState.value
             if (zoomState != null) {
               maxZoomRatio = zoomState.maxZoomRatio.coerceAtLeast(1f)
@@ -641,8 +657,11 @@ fun ScanScreen(
           onCameraUnavailable = { reason ->
             cameraUnavailableReason = reason
           },
+          onEmptyFrame = {
+            scannerViewModel.onEmptyCameraFrame()
+          },
           onBarcodeDetected = { raw, format ->
-            if (!isScannerPaused && !showManualDialog && !isDecodingPhoto) {
+            if (!isCameraFeedPaused) {
               scannerViewModel.processScannedBarcode(raw, format, fromCamera = true)
             }
           },
@@ -783,6 +802,7 @@ fun ScanScreen(
             .bounceClickable {
               val nextPaused = !isScannerPaused
               isScannerPaused = nextPaused
+              onToggleScannerPaused(nextPaused)
               if (nextPaused) {
                 scannerViewModel.resetScanner()
               }
@@ -1680,7 +1700,8 @@ fun ScanScreen(
                 AnimatedOutlinedButton(
                   onClick = {
                     isScannerPaused = false
-                    scannerViewModel.resetScanner()
+                    onToggleScannerPaused(false)
+                    scannerViewModel.resetScanner(allowSameCode = true)
                   },
                   modifier = Modifier
                     .weight(1f)
@@ -1803,7 +1824,8 @@ fun ScanScreen(
               AnimatedOutlinedButton(
                 onClick = {
                   isScannerPaused = false
-                  scannerViewModel.resetScanner()
+                  onToggleScannerPaused(false)
+                  scannerViewModel.resetScanner(allowSameCode = true)
                 },
                 modifier = Modifier
                   .weight(1f)
@@ -2468,7 +2490,8 @@ fun ScanScreen(
               AnimatedButton(
                 onClick = {
                   isScannerPaused = false
-                  scannerViewModel.resetScanner()
+                  onToggleScannerPaused(false)
+                  scannerViewModel.resetScanner(allowSameCode = true)
                 },
                 modifier = Modifier
                   .weight(1f)

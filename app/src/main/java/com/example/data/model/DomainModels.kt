@@ -448,10 +448,23 @@ data class ReferralClaim(
   val creditedAt: Timestamp? = null,
 )
 
+@Keep
+@IgnoreExtraProperties
+data class AiChatMessage(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val role: String = "user",
+  val text: String = "",
+  val locationSummary: String? = null,
+  val timestamp: Timestamp? = null,
+  val localTimestampMs: Long = System.currentTimeMillis(),
+)
+
 data class AppPreferences(
   val onboardingCompleted: Boolean = false,
   val tutorialCompleted: Boolean = false,
   val guestMode: Boolean = false,
+  val explicitlySignedOut: Boolean = false,
   val countryCode: String = "US",
   val languageCode: String = "en",
   val marketingConsent: Boolean = false,
@@ -460,7 +473,11 @@ data class AppPreferences(
   val autoRewardedAdOnScan: Boolean = false,
   val autoOpenQrUrls: Boolean = false,
   val scanBeepEnabled: Boolean = true,
+  val scannerPaused: Boolean = false,
   val dailyReminderEnabled: Boolean = false,
   val dailyReminderHour: Int = 19,
   val dailyReminderMinute: Int = 0,
+  val aiVoiceEnabled: Boolean = true,
+  val aiSoundEffectsEnabled: Boolean = true,
+  val liveLocationEnabled: Boolean = false,
 )

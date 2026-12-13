@@ -96,6 +96,7 @@ import com.example.ui.components.MotionStaggeredEntrance
 import com.example.ui.components.ProductSummaryCard
 import com.example.ui.components.QuestMissionsSectionCard
 import com.example.ui.components.RewardedAdLoadState
+import com.example.ui.components.RobotCompanionAvatar
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SlidingSegmentedPillBar
 import com.example.ui.components.VerificationLabel
@@ -108,6 +109,7 @@ import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.TabularDataStyle
 import com.example.ui.theme.TabularFigureLargeStyle
 import com.example.ui.viewmodel.MainUiState
+import com.example.ui.viewmodel.RobotMood
 
 @Composable
 fun HomeScreen(
@@ -127,6 +129,7 @@ fun HomeScreen(
   onSignInRequested: () -> Unit,
   onOpenTutorial: () -> Unit = {},
   onDismissTutorial: () -> Unit = {},
+  onOpenAiAgent: () -> Unit = {},
   adLoadState: RewardedAdLoadState = RewardedAdLoadState.Idle,
   onSearchCatalog: (String) -> Unit = {},
 ) {
@@ -213,6 +216,18 @@ fun HomeScreen(
                   )
                 }
               }
+            }
+            Surface(
+              color = MaterialTheme.colorScheme.primaryContainer,
+              shape = CircleShape,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+            ) {
+              RobotCompanionAvatar(
+                mood = RobotMood.IDLE,
+                size = 48.dp,
+                onClick = onOpenAiAgent,
+                testTagName = "home_ai_agent_button",
+              )
             }
             Surface(
               color = MaterialTheme.colorScheme.surface,
@@ -659,6 +674,86 @@ fun HomeScreen(
               .testTag("home_bento_history"),
           )
         }
+        }
+      }
+
+      // ScanBot AI Companion Featured Card
+      item {
+        Surface(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .bounceClickable(onClick = onOpenAiAgent)
+            .testTag("home_ai_companion_card"),
+          shape = RoundedCornerShape(20.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .background(
+                Brush.horizontalGradient(
+                  colors = listOf(
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+                  ),
+                ),
+              )
+              .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            RobotCompanionAvatar(
+              mood = RobotMood.HAPPY,
+              size = 64.dp,
+              testTagName = "home_card_robot_avatar",
+            )
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Text(
+                  text = "Talk to ScanBot AI",
+                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Surface(
+                  color = MaterialTheme.colorScheme.primary,
+                  shape = RoundedCornerShape(6.dp),
+                ) {
+                  Text(
+                    text = "LIVE",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                  )
+                }
+              }
+              Text(
+                text = "Ask what to scan nearby, travel tips & 10% USD guide",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            AnimatedButton(
+              onClick = onOpenAiAgent,
+              shape = RoundedCornerShape(12.dp),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+              modifier = Modifier
+                .height(48.dp)
+                .testTag("home_ai_chat_cta_button"),
+            ) {
+              Text("Chat", maxLines = 1, softWrap = false)
+            }
+          }
         }
       }
 
